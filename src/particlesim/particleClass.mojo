@@ -10,6 +10,8 @@ struct Force(ImplicitlyCopyable, Deinitable):
 
     def amount(self)->Float32: return self.force_val
 
+    def f_vector(self)->SIMD[.float32, 4]: return self.force*self.force_val
+
 struct Particle(Deinitable):
     var position: SIMD[.float32, 4]
     var vel: SIMD[.float32, 4]
@@ -35,7 +37,7 @@ struct Particle(Deinitable):
     def apply_forces(mut self, forces: List[Force])-> None:
         var force_vect = self.a_vector() * self.mass # F->
         for force in forces:                                 #    ->
-            force_vect += force.direction() * force.amount() #   E F 
+            force_vect += force.f_vector() #   E F 
         var accel_vect = force_vect / self.mass # a->
         var accel_length = (accel_vect * accel_vect).reduce_add()
         self.accel_val = std.math.sqrt(accel_length)
@@ -44,9 +46,6 @@ struct Particle(Deinitable):
         else:
             self.acceleration = SIMD[.float32,4](0.0,0.0,0.0,0.0)
             
-
-
-
 
     def calc_vel(mut self, dt: Float32):
         var vel_vect_n = self.v_vector() + (self.a_vector() * dt)
