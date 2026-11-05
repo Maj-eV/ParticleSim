@@ -1,5 +1,4 @@
-import std.math
-
+from Utils import vector_length
 
 @fieldwise_init
 struct Force(ImplicitlyCopyable, Deinitable):
@@ -33,14 +32,15 @@ struct Particle(Deinitable):
 
     def a_vector(self)->SIMD[.float32, 4]: return self.accel_val*self.acceleration
 
+    def get_position(self)->SIMD[.float32, 4]: return self.position
+
     
     def apply_forces(mut self, forces: List[Force])-> None:
         var force_vect = self.a_vector() * self.mass # F->
         for force in forces:                                 #    ->
             force_vect += force.f_vector() #   E F 
         var accel_vect = force_vect / self.mass # a->
-        var accel_length = (accel_vect * accel_vect).reduce_add()
-        self.accel_val = std.math.sqrt(accel_length)
+        self.accel_val = vector_length(accel_vect)
         if self.accel_val > 0:
             self.acceleration = accel_vect/self.accel_val
         else:
@@ -49,8 +49,7 @@ struct Particle(Deinitable):
 
     def calc_vel(mut self, dt: Float32):
         var vel_vect_n = self.v_vector() + (self.a_vector() * dt)
-        var vel_length = (vel_vect_n * vel_vect_n).reduce_add()
-        self.vel_val = std.math.sqrt(vel_length)
+        self.vel_val = vector_length(vel_vect_n)
         if self.vel_val >0:
             self.vel = vel_vect_n/self.vel_val
         else:
