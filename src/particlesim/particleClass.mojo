@@ -35,6 +35,8 @@ struct Particle(Deinitable):
 
     def v_vector(self)->SIMD[.float32,4]: return self.vel_val*self.vel
 
+    def v_direction(self)->SIMD[.float32, 4]: return self.vel
+
     def a_vector(self)->SIMD[.float32, 4]: return self.accel_val*self.acceleration
 
     def get_position(self)->SIMD[.float32, 4]: return self.position
@@ -67,4 +69,8 @@ struct Particle(Deinitable):
     
     def calc_position(mut self, dt: Float32):
         self.position+=self.v_vector()*dt
+    
+    def set_vel_vector(mut self, vector: SIMD[.float32,4])-> None: self.vel = vector
+
+    def set_pos(mut self, pos: SIMD[.float32, 4])->None:self.position = pos
 

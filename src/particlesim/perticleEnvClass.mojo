@@ -5,7 +5,8 @@ from Utils import lennard_jones, get_normal_vector
 @fieldwise_init
 struct Env():
     var dt: Float32
-    var particles: List[Particle]    
+    var particles: List[Particle]
+    var env_border_size: Float32   
 
     def simple_update(mut self):
         for i in range(len(self.particles)):
@@ -22,5 +23,9 @@ struct Env():
         for i in range(len(self.particles)):
             self.particles[i].calc_vel(self.dt)
             self.particles[i].calc_position(self.dt)
+    
+    # def check_for_wall(mut self)
+    
+
 
     

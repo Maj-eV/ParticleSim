@@ -31,3 +31,20 @@ def lennard_jones(p1: Particle, p2: Particle,*,force:Bool = False) -> Float32:
     var pos_force = (avg_sigma/distance)**12
     var neg_force = (avg_sigma/distance)**6
     return 4 * geo_avg_epsilon * (pos_force - neg_force) if not force else 24 * geo_avg_epsilon * (neg_force - pos_force) * 1/distance
+
+def simple_wall_collision(var box_size: Float32, mut p1: Particle):
+    var coords: SIMD[.float32,4] = p1.get_position()
+    var vel: SIMD[.float32,4] = p1.v_direction()
+    var r_min:Float32 = 1.122 * p1.get_sigma()
+    var r_min_extend: Float32 = 1.2*p1.get_sigma()
+    if box_size - abs(coords[0]) <= r_min:
+        vel[0]*=-1
+        coords[0] = box_size - r_min_extend if vel[0]<0 else -(box_size-r_min_extend)
+    if box_size - abs(coords[1]) <= r_min:
+        vel[1]*=-1
+        coords[1] = box_size - r_min_extend if vel[1]<0 else -(box_size-r_min_extend)
+    if box_size - abs(coords[2]) <= r_min:
+        vel[2]*=-1
+        coords[2] = box_size - r_min_extend if vel[2]<0 else -(box_size-r_min_extend)
+    p1.set_pos(coords)
+    p1.set_vel_vector(vel)
