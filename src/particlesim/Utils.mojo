@@ -39,12 +39,12 @@ def simple_wall_collision(var box_size: Float32, mut p1: Particle):
     var r_min_extend: Float32 = 1.2*p1.get_sigma()
     if box_size - abs(coords[0]) <= r_min:
         vel[0]*=-1
-        coords[0] = box_size - r_min_extend if vel[0]<0 else -(box_size-r_min_extend)
+        coords[0] = box_size - r_min_extend if coords[0]>0 else -(box_size-r_min_extend)
     if box_size - abs(coords[1]) <= r_min:
         vel[1]*=-1
-        coords[1] = box_size - r_min_extend if vel[1]<0 else -(box_size-r_min_extend)
+        coords[1] = box_size - r_min_extend if coords[1]>0 else -(box_size-r_min_extend)
     if box_size - abs(coords[2]) <= r_min:
         vel[2]*=-1
-        coords[2] = box_size - r_min_extend if vel[2]<0 else -(box_size-r_min_extend)
+        coords[2] = box_size - r_min_extend if coords[2]>0 else -(box_size-r_min_extend)
     p1.set_pos(coords)
     p1.set_vel_vector(vel)
