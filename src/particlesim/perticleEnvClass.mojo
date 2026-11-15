@@ -1,5 +1,5 @@
 from particleClass import Particle, Force
-from Utils import lennard_jones, get_normal_vector
+from Utils import lennard_jones, get_normal_vector, simple_wall_collision
 
 
 @fieldwise_init
@@ -23,9 +23,7 @@ struct Env():
         for i in range(len(self.particles)):
             self.particles[i].calc_vel(self.dt)
             self.particles[i].calc_position(self.dt)
-    
-    # def check_for_wall(mut self)
-    
+            simple_wall_collision(1000.0, self.particles[i])    
 
 
     
