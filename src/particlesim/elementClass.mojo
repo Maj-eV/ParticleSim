@@ -10,9 +10,13 @@ struct Element(ImplicitlyCopyable):
         self.name = name
     
     def get_epsilon(self) -> Float32:
-        return 0.77 * self.crit_temp * 1.380649e-23
+        var kb_molecular: Float32 = 0.83144626
+        return 0.77 * self.crit_temp * kb_molecular * 5.0#0.77
     
     def get_sigma(self) -> Float32:
-        return 2.44 * ((self.crit_temp/self.crit_press)**(1/3))
+        return 2.44 * ((self.crit_temp/self.crit_press)**Float32(1.0/3.0))#2.44
+    
+    def get_name(self) -> String:
+        return self.name
 
 

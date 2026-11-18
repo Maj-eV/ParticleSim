@@ -2,29 +2,65 @@ from raylib import (
     init_window, window_should_close, close_window, set_target_fps,
     begin_drawing, end_drawing, clear_background, draw_text, draw_fps,
     Camera3D, CAMERA_PERSPECTIVE, Vector3,
-    RAYWHITE, DARKGRAY, LIGHTGRAY, MAROON
+    RAYWHITE, DARKGRAY, LIGHTGRAY, MAROON,
+    CAMERA_ORBITAL, begin_mode_3d, draw_cube_wires, end_mode_3d, draw_sphere, Color, is_mouse_button_down, MOUSE_BUTTON_LEFT, get_mouse_delta, rcamera, get_mouse_wheel_move, is_key_pressed, KEY_R
 )
 from raylib.gui import Gui, GuiCheckBox, GuiSlider, Rectangle
+from .particleClass import Particle
 
 
-def display():
-    var screen_w: Int32 = 1280
-    var screen_h: Int32 = 720
-    var box_limit: Float32 = 1000.0
-    var box_size: Float32 = box_limit * 2.0
+struct Displayer():
+    var camera: Camera3D
+    var box_size: Float32
 
-    init_window(screen_w, screen_h, "Particle dynamic sim 3D")
-    set_target_fps(60)
+    def __init__(out self, box_limit: Float32 = 100.0, width: Int32 = 1280, height: Int32 = 720):
+        init_window(width, height, "ParticleSim3D")
+        set_target_fps(60)
+        self.box_size = box_limit * 2.0
+        self.camera = Camera3D(
+            position=Vector3(240.0,180.0,240.0),
+            target=Vector3(0.0,0.0,0.0),
+            up=Vector3(0.0,1.0,0.0),
+            fovy=45.0,
+            projection=CAMERA_PERSPECTIVE
+        )
+    
+    def should_close(self) -> Bool:
+        return window_should_close()
+    
+    def update_camera(mut self):
+        if is_mouse_button_down(MOUSE_BUTTON_LEFT):
+            var mouse_delta = get_mouse_delta()
+            rcamera.camera_yaw(self.camera, -mouse_delta.x * 0.003, True)
+            rcamera.camera_pitch(self.camera, -mouse_delta.y * 0.003, True, True, False)
+        
+        var wheel = get_mouse_wheel_move()
+        if wheel != 0.0:
+            rcamera.camera_move_to_target(self.camera, -wheel * 150.0)
 
-    var camera = Camera3D(
-        position=Vector3(2400.0, 1800.0, 2400.0),
-        target=Vector3(0.0, 0.0, 0.0),
-        up=Vector3(0.0,0.0,0.0),
-        fovy=45.0,
-        projection=CAMERA_PERSPECTIVE
-    )
+        if is_key_pressed(KEY_R):
+            self.camera.position = Vector3(2400.0, 1800.0, 2400.0)
+            self.camera.target = Vector3(0.0, 0.0, 0.0)
 
+    def draw(mut self, particles: List[Particle]) -> None:
+        self.update_camera()
 
+        begin_drawing()
+        clear_background(Color(18,18,24,255))
 
-    close_window()
+        begin_mode_3d(self.camera)
+        
+        draw_cube_wires(Vector3(0.0,0.0,0.0), self.box_size, self.box_size, self.box_size, Color(100,200,255,255))
+
+        for i in range(len(particles)):
+            var coords = particles[i].get_position()
+            var radius = particles[i].get_sigma() * 0.5
+            draw_sphere(Vector3(coords[0], coords[1], coords[2]), radius, Color(255, 90, 90, 255))
+        
+        end_mode_3d()
+        draw_fps(15,15)
+        end_drawing()
+
+    def close(self):
+        close_window()
 

@@ -11,4 +11,4 @@ start = "mojo run -Xlinker -L$CONDA_PREFIX/lib -Xlinker -lraylib -Xlinker -lrayg
 test = "mojo run ./src/particlesim/display.mojo"
 
 [dependencies]
-raylib_mojo = { path = "/home/zuf/mojo_libs/raylib_mojo" }
+raylib_mojo = { path = "../raylib_mojo" }
