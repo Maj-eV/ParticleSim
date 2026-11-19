@@ -21,6 +21,7 @@ struct Particle(Deinitable):
     var mass: Float32
     var particle_type: Element
     var forces: List[Force]
+    var force: SIMD[DType.float32, 4]
 
     def __init__(out self, position: SIMD[DType.float32, 4], mass: Float32, part_type: Element):
         self.position = position
@@ -32,6 +33,7 @@ struct Particle(Deinitable):
         self.accel_val = 0.0
         self.particle_type = part_type
         self.forces = List[Force]()
+        self.force = SIMD[DType.float32,4](0.0,0.0,0.0,0.0)
 
     def v_vector(self)->SIMD[DType.float32,4]: return self.vel_val*self.vel
 
@@ -49,8 +51,13 @@ struct Particle(Deinitable):
 
     def get_mass(self) -> Float32: return self.mass
 
+    def clean_f(mut self) -> None: self.force = SIMD[DType.float32, 4](0.0,0.0,0.0,0.0)
+
     def add_force(mut self, force: Force):
         self.forces.append(force)
+    
+    def sum_f(mut self, force: Force):
+        self.force += force.f_vector()
 
     def apply_forces(mut self)-> None:
         var force_vect = SIMD[DType.float32, 4](0.0, 0.0, 0.0, 0.0) # F->
@@ -81,3 +88,18 @@ struct Particle(Deinitable):
 
     def set_pos(mut self, pos: SIMD[DType.float32, 4])->None:self.position = pos
 
+    def calc_verlet_position(mut self, dt:Float32):
+        self.position = self.position + dt * self.v_vector() + (dt**2)/2*self.a_vector()
+    
+    def calc_verlet_vectors(mut self, dt:Float32):
+        var accel_vect = self.force / self.mass
+        var old_a = self.a_vector()
+        self.accel_val = vector_length(accel_vect)
+        if self.accel_val > 0:
+            self.acceleration = accel_vect/self.accel_val
+        else:
+            self.accel_val = 0.0
+            self.acceleration = SIMD[DType.float32,4](0.0,0.0,0.0,0.0)
+        var n_v = self.v_vector() + (old_a + self.a_vector())/2*dt
+        self.vel_val = vector_length(n_v)
+        self.vel = n_v/self.vel_val

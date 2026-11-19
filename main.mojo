@@ -13,7 +13,7 @@ def generate_particles(
 ) -> List[Particle]:
     var particles = List[Particle]()
     
-    var spacing = element.get_sigma() * Float32(1.15)
+    var spacing = element.get_sigma() * Float32(2.0)
     var total_width = Float32(n_per_side - 1) * spacing
     var start_offset = -total_width * Float32(0.5)
 
@@ -35,14 +35,16 @@ def generate_particles(
 
 def main():
     print("SETTING UP ENV")
-    var box_limit: Float32 = 100.0
-    var dt: Float32 = 0.008
+    var box_limit: Float32 = 200.0
+    
 
     print("GENARATING PARTICLES")
     var elem = Element(name="Water", crit_press=647.1, crit_temp=220.6)
     print("PARTICLE - ", elem.get_name())
+    var mass: Float32 = 9.015
+    var dt: Float32 = 0.05*0.5*((elem.get_sigma()**2)*mass)/elem.get_epsilon()
 
-    var particles = generate_particles(n_per_side=10, box_limit=box_limit, element=elem, mass=18.015)
+    var particles = generate_particles(n_per_side=10, box_limit=box_limit, element=elem, mass=mass)
 
     print("INITIALIZE ENVIRONMENT AND DISPLAYER")
     var displayer = Displayer(box_limit = box_limit)

@@ -8,6 +8,8 @@ from raylib import (
 from raylib.gui import Gui, GuiCheckBox, GuiSlider, Rectangle
 from .particleClass import Particle
 
+from std.time import perf_counter_ns
+
 
 struct Displayer():
     var camera: Camera3D
@@ -42,7 +44,8 @@ struct Displayer():
             self.camera.position = Vector3(2400.0, 1800.0, 2400.0)
             self.camera.target = Vector3(0.0, 0.0, 0.0)
 
-    def draw(mut self, particles: List[Particle]) -> None:
+    def draw_OOP(mut self, particles: List[Particle]) -> None:
+
         self.update_camera()
 
         begin_drawing()
@@ -60,6 +63,7 @@ struct Displayer():
         end_mode_3d()
         draw_fps(15,15)
         end_drawing()
+        
 
     def close(self):
         close_window()
