@@ -66,16 +66,16 @@ struct Env():
 
     def run(mut self):
         while not self.displayer.should_close():
-            # var t1: Int = perf_counter_ns()
+            var t1: Int = perf_counter_ns()
             # self.simple_update()
             self.verlet_update()
-            # var x1: Int = (perf_counter_ns()-t1) / 1000000
-            # print("Sim time ", x1, "ms")
-            # var t2 = perf_counter_ns()
+            var x1: Int = (perf_counter_ns()-t1) / 1000
+            print("Sim time ", x1, "mics")
+            var t2 = perf_counter_ns()
             self.displayer.draw_OOP(self.particles)
-            # var x2: Int = (perf_counter_ns()-t2) / 1000000
-            # print("Drawing time ", x2, "ms")
-            # print("DELTA: ", abs(x1 - x2)/1000000, "DRAWING" if x2>x1 else "SIM")
+            var x2: Int = (perf_counter_ns()-t2) / 1000
+            print("Drawing time ", x2, "mics")
+            print("DELTA: ", abs(x1 - x2)/1000, "DRAWING" if x2>x1 else "SIM")
         self.displayer.close()
 
 

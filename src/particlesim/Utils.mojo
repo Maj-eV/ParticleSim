@@ -1,5 +1,18 @@
 import std.math
 from .particleClass import Particle
+from std.memory import Pointer
+from std.origin import ImmutAnyOrigin, MutAnyOrigin
+from raylib.types import Color, Material, Matrix, Mesh, Shader, MaterialMap
+from raylib.models import gen_mesh_sphere, unload_mesh
+from raylib.c import (
+    DrawMeshInstanced,
+    GetShaderLocation,
+    GetShaderLocationAttrib,
+    LoadMaterialDefault,
+    LoadShaderFromMemory,
+    UnloadMaterial,
+    SetShaderValue
+)
 
 def vector_length(coordinates: SIMD[DType.float32, 4]) -> Float32:
     return std.math.sqrt((coordinates**2).reduce_add())
@@ -56,3 +69,113 @@ def simple_wall_collision(box_size: Float32, mut p1: Particle):
 
     p1.set_pos(coords)
     p1.set_vel_vector(vel)
+
+
+# GRAPHIC UTILS
+
+comptime SHADER_LOC_MATRIX_MVP: Int = 6
+comptime SHADER_LOC_MATRIX_MODEL: Int = 9
+
+comptime VS_INSTANCED = """
+#version 330
+in vec3 vertexPosition;
+in vec3 vertexNormal;
+in mat4 instanceTransform;
+
+uniform mat4 mvp;
+out vec3 fragNormal;
+
+void main() {
+    fragNormal = vertexNormal;
+    gl_Position = mvp * instanceTransform * vec4(vertexPosition, 1.0);
+}
+"""
+
+comptime FS_INSTANCED = """
+#version 330
+in vec3 fragNormal;
+uniform vec4 colDiffuse;
+out vec4 finalColor;
+
+void main() {
+    vec3 lightDir = normalize(vec3(0.5, 1.0, 0.7));
+    float diff = max(dot(normalize(fragNormal), lightDir), 0.25);
+    finalColor = vec4(colDiffuse.rgb * diff, colDiffuse.a);
+}
+"""
+
+
+def _cstr_ptr(mut s: String) -> Pointer[UInt8, origin=ImmutAnyOrigin]:
+    return rebind[Pointer[UInt8, origin=ImmutAnyOrigin]](
+        Pointer(to=s.unsafe_ptr()[unsafe_offset=0])
+    )
+
+
+def make_instance_matrix(
+    radius: Float32, x: Float32, y: Float32, z: Float32
+) -> Matrix:
+    var m = Matrix()
+    
+    m.m0 = radius
+    m.m5 = radius
+    m.m10 = radius
+    m.m15 = 1.0
+    m.m12 = x
+    m.m13 = y
+    m.m14 = z
+    return m
+
+
+struct InstancedSphere:
+    var mesh: Mesh
+    var material: Material
+
+    def __init__(out self, mesh: Mesh, material: Material):
+        self.mesh = mesh
+        self.material = material
+
+    def draw(self, transforms: List[Matrix]):
+        if len(transforms) == 0:
+            return
+        DrawMeshInstanced(
+            self.mesh,
+            self.material,
+            Pointer(to=transforms[0]),
+            Int32(len(transforms)),
+        )
+
+    def unload(self):
+        unload_mesh(self.mesh)
+        UnloadMaterial(self.material)
+
+
+def build_instanced_sphere(
+    color: Color,
+    rings: Int32 = 8,
+    slices: Int32 = 8,
+) -> InstancedSphere:
+    # 1. Jednostkowa siatka kuli wysyłana raz do VRAM
+    var mesh = gen_mesh_sphere(1.0, rings, slices)
+
+    # 2. Kompilacja shadera obsługującego tablicę macierzy instanceTransform
+    var vs = String(VS_INSTANCED)
+    var fs = String(FS_INSTANCED)
+    var mvp_name = String("mvp")
+    var attr_name = String("instanceTransform")
+
+    var shader = LoadShaderFromMemory(_cstr_ptr(vs), _cstr_ptr(fs))
+    shader.locs[SHADER_LOC_MATRIX_MVP] = Int(GetShaderLocation(
+        shader, _cstr_ptr(mvp_name)
+    ))
+    shader.locs[SHADER_LOC_MATRIX_MODEL] = Int(GetShaderLocationAttrib(
+        shader, _cstr_ptr(attr_name)
+    ))
+
+    # 3. Materiał z podpiętym shaderem i kolorem cząstek
+    var material = LoadMaterialDefault()
+    material.shader = shader
+
+    var map0 = rebind[Pointer[MaterialMap, origin=MutAnyOrigin]](material.maps)
+    map0[].color = color
+
+    return InstancedSphere(mesh, material)
