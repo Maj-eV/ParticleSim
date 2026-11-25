@@ -36,7 +36,7 @@ def get_normal_vector(p1:Particle, p2:Particle) -> SIMD[DType.float32, 4]:
         return SIMD[DType.float32, 4](0.0, 0.0, 0.0, 0.0)
     return get_dist_vector(p1,p2)/get_distance(p1,p2)
 
-def lennard_jones(p1: Particle, p2: Particle,*,force:Bool = False) -> Float32:
+def lennard_jones(p1: Particle, p2: Particle) -> Tuple[Float32, Float32]:
     var s1 = p1.get_sigma()
     var s2 = p2.get_sigma()
     var e1 = p1.get_epsilon()
@@ -50,7 +50,30 @@ def lennard_jones(p1: Particle, p2: Particle,*,force:Bool = False) -> Float32:
     # var safe_clamp = max(distance, min_dist)
     var pos_force = (avg_sigma/distance)**12
     var neg_force = (avg_sigma/distance)**6
-    return 4 * geo_avg_epsilon * (pos_force - neg_force) if not force else 24 * geo_avg_epsilon * (2*neg_force-1) * neg_force/distance
+    return (4 * geo_avg_epsilon * (pos_force - neg_force), 24 * geo_avg_epsilon * (2*neg_force-1) * neg_force/distance)
+
+def lennard_jones_pair(p1: Particle, p2: Particle) -> Tuple[Float32, SIMD[DType.float32, 4]]:
+    var delta = p1.get_position() - p2.get_position()
+    delta[3] = 0.0
+    var r2 = (delta * delta).reduce_add()
+    var avg_sigma = Float32(0.5) * (p1.get_sigma() + p2.get_sigma())
+    var r_cut = Float32(3.0) * avg_sigma
+    if r2 >= r_cut * r_cut or r2 == Float32(0.0):
+        return (Float32(0.0), SIMD[DType.float32, 4](0.0, 0.0, 0.0, 0.0))
+
+    var e1 = p1.get_epsilon()
+    var e2 = p2.get_epsilon()
+    var geo_avg_epsilon = e1 if e1 == e2 else std.math.sqrt(e1 * e2)
+
+    var s2 = (avg_sigma * avg_sigma) / r2
+    var inv_r6 = s2 * s2 * s2
+    var inv_r12 = inv_r6 * inv_r6
+
+    comptime INV_RC6: Float32 = 1.0 / 729.0
+    comptime INV_RC12: Float32 = INV_RC6 * INV_RC6
+    var energy = Float32(4.0) * geo_avg_epsilon * ((inv_r12 - inv_r6) - (INV_RC12 - INV_RC6))
+    var force_over_r = Float32(24.0) * geo_avg_epsilon * (Float32(2.0) * inv_r12 - inv_r6) / r2
+    return (energy, force_over_r * delta)
 
 def simple_wall_collision(box_size: Float32, mut p1: Particle):
     var coords = p1.get_position()
@@ -70,11 +93,66 @@ def simple_wall_collision(box_size: Float32, mut p1: Particle):
     p1.set_pos(coords)
     p1.set_vel_vector(vel)
 
+def lj_wall_collision(box_size: Float32, mut p1: Particle) -> Float32:
+    var coords = p1.get_position()
+    var sigma_wall = Float32(0.5) * p1.get_sigma()
+    var eps = p1.get_epsilon()
+    var r_cut = Float32(1.122462) * sigma_wall  # 2^(1/6) * sigma_wall
+    var d_min = Float32(0.15) * sigma_wall      # zabezpieczenie przed d <= 0
+
+    var wall_force = SIMD[DType.float32, 4](0.0, 0.0, 0.0, 0.0)
+    var wall_energy: Float32 = 0.0
+
+    for axis in range(3):
+        var d_plus = box_size - coords[axis]
+        if d_plus < r_cut:
+            var d = max(d_plus, d_min)
+            var inv_r6 = (sigma_wall / d) ** 6
+            var inv_r12 = inv_r6 * inv_r6
+            var f_mag = Float32(24.0) * eps * (Float32(2.0) * inv_r12 - inv_r6) / d
+            wall_force[axis] -= f_mag
+            wall_energy += Float32(4.0) * eps * (inv_r12 - inv_r6) + eps
+
+        var d_minus = box_size + coords[axis]
+        if d_minus < r_cut:
+            var d = max(d_minus, d_min)
+            var inv_r6 = (sigma_wall / d) ** 6
+            var inv_r12 = inv_r6 * inv_r6
+            var f_mag = Float32(24.0) * eps * (Float32(2.0) * inv_r12 - inv_r6) / d
+            wall_force[axis] += f_mag
+            wall_energy += Float32(4.0) * eps * (inv_r12 - inv_r6) + eps
+
+    p1.force += wall_force
+    return wall_energy
+
+def spring_wall_collision(box_size: Float32, mut p1: Particle) -> Float32:
+    var coords = p1.get_position()
+    var limit = box_size - Float32(0.5) * p1.get_sigma()
+    var k: Float32 = 10000.0
+
+    var wall_force = SIMD[DType.float32, 4](0.0, 0.0, 0.0, 0.0)
+    var wall_energy: Float32 = 0.0
+
+    for axis in range(3):
+        if coords[axis] > limit:
+            var d = coords[axis] - limit
+            wall_force[axis] -= k * d
+            wall_energy += Float32(0.5) * k * d * d
+        elif coords[axis] < -limit:
+            var d = -limit - coords[axis]
+            wall_force[axis] += k * d
+            wall_energy += Float32(0.5) * k * d * d
+
+    p1.force += wall_force
+    return wall_energy
+
+
 
 # GRAPHIC UTILS
 
 comptime SHADER_LOC_MATRIX_MVP: Int = 6
-comptime SHADER_LOC_MATRIX_MODEL: Int = 9
+comptime SHADER_LOC_COLOR_DIFFUSE: Int = 12
+comptime SHADER_LOC_VERTEX_INSTANCETRANSFORM: Int = 29
 
 comptime VS_INSTANCED = """
 #version 330
@@ -107,7 +185,7 @@ void main() {
 
 def _cstr_ptr(mut s: String) -> Pointer[UInt8, origin=ImmutAnyOrigin]:
     return rebind[Pointer[UInt8, origin=ImmutAnyOrigin]](
-        Pointer(to=s.unsafe_ptr()[unsafe_offset=0])
+        s.as_c_string_slice().unsafe_ptr()
     )
 
 
@@ -126,7 +204,7 @@ def make_instance_matrix(
     return m
 
 
-struct InstancedSphere:
+struct InstancedSphere(Copyable, Movable):
     var mesh: Mesh
     var material: Material
 
@@ -161,21 +239,32 @@ def build_instanced_sphere(
     var vs = String(VS_INSTANCED)
     var fs = String(FS_INSTANCED)
     var mvp_name = String("mvp")
+    var diff_name = String("colDiffuse")
     var attr_name = String("instanceTransform")
 
     var shader = LoadShaderFromMemory(_cstr_ptr(vs), _cstr_ptr(fs))
-    shader.locs[SHADER_LOC_MATRIX_MVP] = Int(GetShaderLocation(
-        shader, _cstr_ptr(mvp_name)
-    ))
-    shader.locs[SHADER_LOC_MATRIX_MODEL] = Int(GetShaderLocationAttrib(
-        shader, _cstr_ptr(attr_name)
-    ))
+    if shader.locs != 0:
+        var locs = Pointer[Int32, origin=MutAnyOrigin](
+            unsafe_from_address=shader.locs
+        )
+        locs[unsafe_offset=SHADER_LOC_MATRIX_MVP] = GetShaderLocation(
+            shader, _cstr_ptr(mvp_name)
+        )
+        locs[unsafe_offset=SHADER_LOC_COLOR_DIFFUSE] = GetShaderLocation(
+            shader, _cstr_ptr(diff_name)
+        )
+        locs[unsafe_offset=SHADER_LOC_VERTEX_INSTANCETRANSFORM] = GetShaderLocationAttrib(
+            shader, _cstr_ptr(attr_name)
+        )
 
     # 3. Materiał z podpiętym shaderem i kolorem cząstek
     var material = LoadMaterialDefault()
     material.shader = shader
 
-    var map0 = rebind[Pointer[MaterialMap, origin=MutAnyOrigin]](material.maps)
-    map0[].color = color
+    if material.maps != 0:
+        var map0 = Pointer[MaterialMap, origin=MutAnyOrigin](
+            unsafe_from_address=material.maps
+        )
+        map0[].color = color
 
     return InstancedSphere(mesh, material)

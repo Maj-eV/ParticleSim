@@ -42,7 +42,7 @@ def main():
     var elem = Element(name="Water", crit_press=647.1, crit_temp=220.6)
     print("PARTICLE - ", elem.get_name())
     var mass: Float32 = 9.015
-    var dt: Float32 = 0.05*0.5*((elem.get_sigma()**2)*mass)/elem.get_epsilon()
+    var dt: Float32 = 0.25*0.05*0.5*((elem.get_sigma()**2)*mass)/elem.get_epsilon()
 
     var particles = generate_particles(n_per_side=10, box_limit=box_limit, element=elem, mass=mass)
 
