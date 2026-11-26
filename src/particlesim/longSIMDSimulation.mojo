@@ -1,7 +1,9 @@
+from std.math import iota
 from std.sys import simd_width_of
 
 
 comptime W = simd_width_of[DType.float32]()
+comptime K = 10000.0
 
 
 @fieldwise_init
@@ -24,8 +26,9 @@ struct SimdEnv():
     var particle_count:Int
 
     def pad_data(mut self):
-        var padded = round(((self.particle_count + 2*W -1)//W)*W)
-        for _ in range(padded - self.particle_count):
+        # Potrzebny zapas co najmniej W elementów za particle_count, bo j = i + 1 nie jest wyrównane do W
+        var padded = ((self.particle_count + 2 * W - 1) // W) * W
+        for _ in range(padded - len(self.posx)):
             self.posx.append(0.0)
             self.posy.append(0.0)
             self.posz.append(0.0)
@@ -43,17 +46,30 @@ struct SimdEnv():
             var px = self.posx.unsafe_ptr().unsafe_load[width=W](i)
             var vx = self.velx.unsafe_ptr().unsafe_load[width=W](i)
             var ax = self.accx.unsafe_ptr().unsafe_load[width=W](i)
-            self.posx.unsafe_ptr().unsafe_store[width=W](i, px + dt*vx + (dt*dt/2)*ax)
+            self.posx.unsafe_ptr().unsafe_store[width=W](i, px + dt*vx + (dt*dt*0.5)*ax)
             var py = self.posy.unsafe_ptr().unsafe_load[width=W](i)
             var vy = self.vely.unsafe_ptr().unsafe_load[width=W](i)
             var ay = self.accy.unsafe_ptr().unsafe_load[width=W](i)
-            self.posy.unsafe_ptr().unsafe_store[width=W](i, py + dt*vy + (dt*dt/2)*ay)
+            self.posy.unsafe_ptr().unsafe_store[width=W](i, py + dt*vy + (dt*dt*0.5)*ay)
             var pz = self.posz.unsafe_ptr().unsafe_load[width=W](i)
             var vz = self.velz.unsafe_ptr().unsafe_load[width=W](i)
             var az = self.accz.unsafe_ptr().unsafe_load[width=W](i)
-            self.posz.unsafe_ptr().unsafe_store[width=W](i, pz + dt*vz + (dt*dt/2)*az)
+            self.posz.unsafe_ptr().unsafe_store[width=W](i, pz + dt*vz + (dt*dt*0.5)*az)
+
+            self.velx.unsafe_ptr().unsafe_store[width=W](i, vx + dt*0.5*ax)
+            self.vely.unsafe_ptr().unsafe_store[width=W](i, vy + dt*0.5*ay)
+            self.velz.unsafe_ptr().unsafe_store[width=W](i, vz + dt*0.5*az)
+
+            self.accx.unsafe_ptr().unsafe_store[width=W](i, SIMD[DType.float32,W](0.0))
+            self.accy.unsafe_ptr().unsafe_store[width=W](i, SIMD[DType.float32,W](0.0))
+            self.accz.unsafe_ptr().unsafe_store[width=W](i, SIMD[DType.float32,W](0.0))
+
     
-    def calc_lj_forces_simple(mut self, params:ParticleData):
+    def calc_lj_forces_simple(mut self, params: ParticleData) -> Float32:
+        var total_lj_energy: Float32 = 0.0
+        var lanes = iota[DType.int32, W]()
+        var n_i32 = Int32(self.particle_count)
+
         for i in range(self.particle_count):
             var xi = self.posx[i]
             var yi = self.posy[i]
@@ -62,29 +78,35 @@ struct SimdEnv():
             var fyi: Float32 = 0.0
             var fzi: Float32 = 0.0
 
-
-            for j in range(i+1, self.particle_count, W):
-                var px = self.posx.unsafe_ptr().unsafe_load[width = W](j)
-                var py = self.posy.unsafe_ptr().unsafe_load[width = W](j)
-                var pz = self.posz.unsafe_ptr().unsafe_load[width = W](j)
-                var fx, fy, fz, _ = lj_block[W](xi,yi,zi,px,py,pz, params)
+            for j in range(i + 1, self.particle_count, W):
+                var px = self.posx.unsafe_ptr().unsafe_load[width=W](j)
+                var py = self.posy.unsafe_ptr().unsafe_load[width=W](j)
+                var pz = self.posz.unsafe_ptr().unsafe_load[width=W](j)
+                var idx_mask = (SIMD[DType.int32, W](Int32(j)) + lanes).lt(n_i32)
+                var fx, fy, fz, energy = lj_block[W](
+                    xi, yi, zi, px, py, pz, params, idx_mask
+                )
 
                 fxi += fx.reduce_add()
                 fyi += fy.reduce_add()
                 fzi += fz.reduce_add()
+                total_lj_energy += energy.reduce_add()
 
-                var old_jx =  self.accx.unsafe_ptr().unsafe_load[width = W](j)
-                self.accx.unsafe_ptr().unsafe_store[width = W](j, old_jx - fx/params.mass)
-                var old_jy =  self.accy.unsafe_ptr().unsafe_load[width = W](j)
-                self.accy.unsafe_ptr().unsafe_store[width = W](j, old_jy - fy/params.mass)
-                var old_jz =  self.accz.unsafe_ptr().unsafe_load[width = W](j)
-                self.accz.unsafe_ptr().unsafe_store[width = W](j, old_jz - fz/params.mass)
+                var old_jx = self.accx.unsafe_ptr().unsafe_load[width=W](j)
+                self.accx.unsafe_ptr().unsafe_store[width=W](j, old_jx - fx / params.mass)
+                var old_jy = self.accy.unsafe_ptr().unsafe_load[width=W](j)
+                self.accy.unsafe_ptr().unsafe_store[width=W](j, old_jy - fy / params.mass)
+                var old_jz = self.accz.unsafe_ptr().unsafe_load[width=W](j)
+                self.accz.unsafe_ptr().unsafe_store[width=W](j, old_jz - fz / params.mass)
 
             self.accx[i] += fxi / params.mass
             self.accy[i] += fyi / params.mass
             self.accz[i] += fzi / params.mass
+
+        return total_lj_energy
     
-    def update_verlet_vel_and_acc(mut self, dt:Float32):
+    def update_verlet_vel_and_acc(mut self, dt:Float32, gravity: Float32,box_limit:Float32, params: ParticleData):
+        var limit = box_limit -0.5 * params.sigma
         for i in range(0, self.particle_count, W):
             var px = self.posx.unsafe_ptr().unsafe_load[width=W](i)
             var vx = self.velx.unsafe_ptr().unsafe_load[width=W](i)
@@ -95,6 +117,40 @@ struct SimdEnv():
             var pz = self.posz.unsafe_ptr().unsafe_load[width=W](i)
             var vz = self.velz.unsafe_ptr().unsafe_load[width=W](i)
             var az = self.accz.unsafe_ptr().unsafe_load[width=W](i)
+
+            ay-=gravity
+
+            var d_pos = max(px-limit, Float32(0.0))
+            var d_neg = max(-limit-px, Float32(0.0))
+            ax += K * (d_neg - d_pos) / params.mass
+
+            d_pos = max(py-limit, Float32(0.0))
+            d_neg = max(-limit-py, Float32(0.0))
+            ay += K * (d_neg - d_pos) / params.mass
+
+            d_pos = max(pz-limit, Float32(0.0))
+            d_neg = max(-limit-pz, Float32(0.0))
+            az += K * (d_neg - d_pos) / params.mass
+
+            self.accx.unsafe_ptr().unsafe_store[width=W](i, ax)
+            self.accy.unsafe_ptr().unsafe_store[width=W](i, ay)
+            self.accz.unsafe_ptr().unsafe_store[width=W](i, az)
+
+            var vx_new = vx + Float32(0.5)*dt*ax
+            var vy_new = vy + Float32(0.5)*dt*ay
+            var vz_new = vz + Float32(0.5)*dt*az
+
+            self.velx.unsafe_ptr().unsafe_store[width=W](i, vx_new)
+            self.vely.unsafe_ptr().unsafe_store[width=W](i, vy_new)
+            self.velz.unsafe_ptr().unsafe_store[width=W](i, vz_new)
+    
+
+    def step(mut self, dt:Float32,gravity:Float32,box_limit:Float32,params:ParticleData) -> None:
+        self.update_verlet_position(dt)
+        _ = self.calc_lj_forces_simple(params)
+        self.update_verlet_vel_and_acc(dt, gravity,box_limit,params)
+
+
 
 
 
@@ -115,21 +171,26 @@ def lj_block[width: Int](
     var dy = yi - py
     var dz = zi - pz
 
-    var r2 = dx*dx + dy*dy + dz*dz
-    var min_r = params.sigma * 0.55
-    var safe_r2 = max(r2, min_r * min_r)
-# maska żeby wykluczyć i==j (r2==0) i r > r_cut
-    var sr2 = (params.sigma*params.sigma) / safe_r2
+    var r2 = dx * dx + dy * dy + dz * dz
+    var r_cut = Float32(3.0) * params.sigma
+    var r_cut2 = r_cut * r_cut
+    var active_mask = mask & r2.gt(Float32(0.0)) & r2.lt(r_cut2)
+
+    var safe_r2 = max(r2, Float32(1e-12))
+    var sr2 = (params.sigma * params.sigma) / safe_r2
     var sr6 = sr2 * sr2 * sr2
     var sr12 = sr6 * sr6
-    var raw_energy = 4.0 * params.epsilon * (sr12 - sr6)
-    var force_mag = 24.0 * params.epsilon * (2.0 * sr12 - sr6) / safe_r2
 
-    var fx = mask.select(force_mag * dx, 0.0)
-    var fy = mask.select(force_mag * dy, 0.0)
-    var fz = mask.select(force_mag * dz, 0.0)
-    var energy = mask.select(raw_energy, 0.0)
+    comptime INV_RC6: Float32 = 1.0 / 729.0
+    comptime INV_RC12: Float32 = INV_RC6 * INV_RC6
+    var raw_energy = Float32(4.0) * params.epsilon * ((sr12 - sr6) - (INV_RC12 - INV_RC6))
+    var force_mag = Float32(24.0) * params.epsilon * (Float32(2.0) * sr12 - sr6) / safe_r2
 
-    return(fx,fy,fz,energy)
+    var fx = active_mask.select(force_mag * dx, Float32(0.0))
+    var fy = active_mask.select(force_mag * dy, Float32(0.0))
+    var fz = active_mask.select(force_mag * dz, Float32(0.0))
+    var energy = active_mask.select(raw_energy, Float32(0.0))
+
+    return (fx, fy, fz, energy)
 
 

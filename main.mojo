@@ -1,18 +1,23 @@
-from src.particlesim.particleEnvClass import Env
+from src.particlesim.longSIMDSimulation import SimdEnv, ParticleData
 from src.particlesim.elementClass import Element
 from src.particlesim.display import Displayer
-from src.particlesim.particleClass import Particle
-import std.math
-import std.random
 
-def generate_particles(
+
+def generate_simd_env(
     n_per_side: Int,
     element: Element,
-    mass: Float32,
-    box_limit: Float32
-) -> List[Particle]:
-    var particles = List[Particle]()
-    
+    box_limit: Float32,
+) -> SimdEnv:
+    var posx = List[Float32]()
+    var posy = List[Float32]()
+    var posz = List[Float32]()
+    var velx = List[Float32]()
+    var vely = List[Float32]()
+    var velz = List[Float32]()
+    var accx = List[Float32]()
+    var accy = List[Float32]()
+    var accz = List[Float32]()
+
     var spacing = element.get_sigma() * Float32(2.0)
     var total_width = Float32(n_per_side - 1) * spacing
     var start_offset = -total_width * Float32(0.5)
@@ -23,41 +28,58 @@ def generate_particles(
     for ix in range(n_per_side):
         for iy in range(n_per_side):
             for iz in range(n_per_side):
-                var px = start_offset + Float32(ix) * spacing
-                var py = start_offset + Float32(iy) * spacing
-                var pz = start_offset + Float32(iz) * spacing
-                var pos = SIMD[DType.float32, 4](px, py, pz, 0.0)
+                posx.append(start_offset + Float32(ix) * spacing)
+                posy.append(start_offset + Float32(iy) * spacing)
+                posz.append(start_offset + Float32(iz) * spacing)
+                velx.append(0.0)
+                vely.append(0.0)
+                velz.append(0.0)
+                accx.append(0.0)
+                accy.append(0.0)
+                accz.append(0.0)
 
-            
-                particles.append(Particle(position=pos, mass=mass, part_type=element))
+    var count = n_per_side * n_per_side * n_per_side
+    var env = SimdEnv(
+        posx=posx^,
+        posy=posy^,
+        posz=posz^,
+        velx=velx^,
+        vely=vely^,
+        velz=velz^,
+        accx=accx^,
+        accy=accy^,
+        accz=accz^,
+        particle_count=count,
+    )
+    env.pad_data()
+    return env^
 
-    return particles^
 
 def main():
     print("SETTING UP ENV")
     var box_limit: Float32 = 200.0
-    
+    var gravity: Float32 = 4.0
 
     print("GENARATING PARTICLES")
     var elem = Element(name="Water", crit_press=647.1, crit_temp=220.6)
     print("PARTICLE - ", elem.get_name())
     var mass: Float32 = 9.015
-    var dt: Float32 = 0.25*0.05*0.5*((elem.get_sigma()**2)*mass)/elem.get_epsilon()
-
-    var particles = generate_particles(n_per_side=10, box_limit=box_limit, element=elem, mass=mass)
-
-    print("INITIALIZE ENVIRONMENT AND DISPLAYER")
-    var displayer = Displayer(box_limit = box_limit)
-    var env = Env(
-        dt = dt,
-        particles = particles^,
-        env_border_size=box_limit,
-        displayer = displayer^
+    var params = ParticleData(
+        sigma=elem.get_sigma(),
+        epsilon=elem.get_epsilon(),
+        mass=mass,
     )
+    var dt: Float32 = 0.25 * 0.05 * 0.5 * ((params.sigma ** 2) * mass) / params.epsilon
+
+    var env = generate_simd_env(n_per_side=13, element=elem, box_limit=box_limit)
+
+    print("INITIALIZE DISPLAYER")
+    var displayer = Displayer(box_limit=box_limit)
 
     print("RUNNING")
-    env.run()
+    while not displayer.should_close():
+        for _ in range(4):
+            env.step(dt, gravity, box_limit, params)
+        displayer.draw_LSS(env.posx, env.posy, env.posz, env.particle_count, params.sigma)
 
-
-    
-
+    displayer.close()

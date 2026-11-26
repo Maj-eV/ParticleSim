@@ -21,7 +21,7 @@ struct Displayer():
 
     def __init__(out self, box_limit: Float32 = 100.0, width: Int32 = 1280, height: Int32 = 720, radius: Float32 = 1.0):
         init_window(width, height, "ParticleSim3D")
-        set_target_fps(60)
+        set_target_fps(180)
         self.box_size = box_limit * 2.0
         self.camera = Camera3D(
             position=Vector3(240.0,180.0,240.0),
@@ -111,5 +111,38 @@ struct Displayer():
         end_mode_3d()
         draw_fps(15, 15)
         end_drawing()
+    
+
+    def draw_LSS(mut self, posx:List[Float32], posy:List[Float32], posz:List[Float32], particle_count:Int, sigma:Float32):
+        self.update_camera()
         
+        if len(self.transforms) != particle_count:
+            self.transforms.clear()
+            for _ in range(particle_count):
+                self.transforms.append(make_instance_matrix(1.0, 0.0, 0.0, 0.0))
+
+        var radius = sigma * 0.5
+        for i in range(particle_count):
+            self.transforms[i] = make_instance_matrix(radius,posx[i], posy[i], posz[i])
+        
+        begin_drawing()
+        clear_background(Color(18, 18, 24, 255))
+
+        begin_mode_3d(self.camera)
+
+        draw_cube_wires(
+            Vector3(0.0, 0.0, 0.0),
+            self.box_size,
+            self.box_size,
+            self.box_size,
+            Color(100, 200, 255, 255),
+        )
+
+        self.sphere_renderer.draw(self.transforms)
+
+        end_mode_3d()
+        draw_fps(15, 15)
+        end_drawing()
+        
+
 
