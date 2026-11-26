@@ -1,6 +1,7 @@
 from src.particlesim.longSIMDSimulation import SimdEnv, ParticleData
 from src.particlesim.elementClass import Element
 from src.particlesim.display import Displayer
+from src.particlesim.gridClass import SpatialGrid
 
 
 def generate_simd_env(
@@ -60,6 +61,7 @@ def main():
     var box_limit: Float32 = 200.0
     var gravity: Float32 = 4.0
 
+
     print("GENARATING PARTICLES")
     var elem = Element(name="Water", crit_press=647.1, crit_temp=220.6)
     print("PARTICLE - ", elem.get_name())
@@ -69,9 +71,14 @@ def main():
         epsilon=elem.get_epsilon(),
         mass=mass,
     )
+    var n_per_side = 10
+
+    print("GENERATE GRID")
+    var r_cut = Float32(3.0) * elem.get_sigma()
+    var grid = SpatialGrid(box_limit, r_cut, n_per_side**3)
     var dt: Float32 = 0.25 * 0.05 * 0.5 * ((params.sigma ** 2) * mass) / params.epsilon
 
-    var env = generate_simd_env(n_per_side=13, element=elem, box_limit=box_limit)
+    var env = generate_simd_env(n_per_side=n_per_side, element=elem, box_limit=box_limit)
 
     print("INITIALIZE DISPLAYER")
     var displayer = Displayer(box_limit=box_limit)

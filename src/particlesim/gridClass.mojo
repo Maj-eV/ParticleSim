@@ -1,0 +1,113 @@
+from .longSIMDSimulation import SimdEnv, W, ParticleData
+
+
+struct SpatialGrid():
+    var grid_dim: Int
+    var num_cells: Int
+    var box_limit: Float32
+    var inv_cell_size: Float32
+    var cell_count: List[Int32]
+    var cell_start: List[Int32]
+    var cell_cursor: List[Int32]
+    var particle_cell: List[Int32]
+
+    var tmpx: List[Float32]
+    var tmpy: List[Float32]
+    var tmpz: List[Float32]
+    var tmpvx: List[Float32]
+    var tmpvy: List[Float32]
+    var tmpvz: List[Float32]
+
+    def __init__(out self, box_limit:Float32, r_cut: Float32, particle_count:Int):
+        self.grid_dim = max(1, Int(2*box_limit/r_cut))
+        self.num_cells = self.grid_dim**3
+        self.box_limit = box_limit
+        self.inv_cell_size = Float32(self.grid_dim) / (2.0*self.box_limit)
+        self.cell_count = []
+        self.cell_start = []
+        self.cell_cursor = []
+        self.particle_cell = []
+        self.tmpx = []
+        self.tmpy = []
+        self.tmpz = []
+        self.tmpvx = []
+        self.tmpvy = []
+        self.tmpvz = []
+        for _ in range(self.num_cells):
+            self.cell_count.append(0)
+            self.cell_start.append(0)
+            self.cell_cursor.append(0)
+        for _ in range(particle_count):
+            self.particle_cell.append(0)
+        self.cell_start.append(0)
+        var padded = ((particle_count + 2 * W -1)//W)*W
+        for _ in range(padded):
+            self.tmpx.append(0.0)
+            self.tmpy.append(0.0)
+            self.tmpz.append(0.0)
+            self.tmpvx.append(0.0)
+            self.tmpvy.append(0.0)
+            self.tmpvz.append(0.0)
+        
+    def rebuild(mut self, mut env: SimdEnv):
+
+        # NOTE
+        # W każdej pętli zmienna c oznacza cell czyli komórke. W skrócie w praktyce iterujemy po komórkach gridu.
+
+        
+        for c in range(self.num_cells):
+            self.cell_count[c] = 0
+        
+
+        # Przeliczenie przynależności do komórek i zliczenie liczności w komórkach
+        
+        for i in range(env.particle_count):
+            var cx = max(0, min(self.grid_dim - 1, Int((env.posx[i] + self.box_limit) * self.inv_cell_size)))
+            var cy = max(0, min(self.grid_dim - 1, Int((env.posy[i] + self.box_limit) * self.inv_cell_size)))
+            var cz = max(0, min(self.grid_dim - 1, Int((env.posz[i] + self.box_limit) * self.inv_cell_size)))
+            var cid = cx + cy * self.grid_dim + cz*self.grid_dim*self.grid_dim
+
+            self.particle_cell[i] = Int32(cid)
+            self.cell_count[cid] += 1
+        
+        # Wyznaczenie granic komórek (indeksowo) i oznaczenie indeksu końca w cell_start
+
+        var running: Int32 = 0
+        for c in range(self.num_cells):
+            self.cell_start[c] = running
+            self.cell_cursor[c] = running
+            running+=self.cell_count[c]
+        self.cell_start[self.num_cells] = running
+
+        # Układamy cząstki wzgledem indeksów komórek z pomocą buforów tymczasowych z paddingiem
+
+        for i in range(env.particle_count):
+            var cid = Int(self.particle_cell[i])
+            var dst = Int(self.cell_cursor[cid])
+            self.cell_cursor[cid] += 1
+            self.tmpx[dst] = env.posx[i]
+            self.tmpy[dst] = env.posy[i]
+            self.tmpz[dst] = env.posz[i]
+            self.tmpvx[dst] = env.velx[i]
+            self.tmpvy[dst] = env.vely[i]
+            self.tmpvz[dst] = env.velz[i]
+
+        # Wykonujemy swap całych nowych list
+
+        swap(env.posx, self.tmpx)
+        swap(env.posy, self.tmpy)
+        swap(env.posz, self.tmpz)
+        swap(env.velx, self.tmpvx)
+        swap(env.vely, self.tmpvy)
+        swap(env.velz, self.tmpvz)
+    
+    def calc_lj_forces_grid(self, mut env: SimdEnv, params:ParticleData) -> Float32:
+
+
+
+
+
+
+
+
+    
