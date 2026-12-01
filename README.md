@@ -2,7 +2,8 @@
 Rozszerzyć o:
 - szerokie SIMD
 - drzewiasta struktura składowania cząstek
-- Fast Multipole Method Alghoritm
+
+PRZY DUZEL LICZBIE CZĄSTEK MOZE NIE BYĆ ZACHOWANIA ENERGII W UKŁADZIE ( wybuchło )
 
 
 ## Long SIMD

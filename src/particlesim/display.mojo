@@ -57,26 +57,7 @@ struct Displayer():
             self.camera.target = Vector3(0.0, 0.0, 0.0)
 
     def draw_OOP(mut self, particles: List[Particle]) -> None:
-
-        # self.update_camera()
-
-        # begin_drawing()
-        # clear_background(Color(18,18,24,255))
-
-        # begin_mode_3d(self.camera)
-        
-        # draw_cube_wires(Vector3(0.0,0.0,0.0), self.box_size, self.box_size, self.box_size, Color(100,200,255,255))
-
-        # for i in range(len(particles)):
-        #     var coords = particles[i].get_position()
-        #     var radius = particles[i].get_sigma() * 0.5
-        #     draw_sphere(Vector3(coords[0], coords[1], coords[2]), radius, Color(255, 90, 90, 255))
-        
-        # end_mode_3d()
-        # draw_fps(15,15)
-        # end_drawing()
         self.update_camera()
-
         # Dopasuj rozmiar bufora macierzy tylko raz (lub gdy zmieni się liczba cząstek)
         var n = len(particles)
         if len(self.transforms) != n:

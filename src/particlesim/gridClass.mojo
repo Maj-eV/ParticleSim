@@ -1,4 +1,5 @@
-from .longSIMDSimulation import SimdEnv, W, ParticleData
+from .longSIMDSimulation import SimdEnv, W, ParticleData, lj_block
+from std.math import iota
 
 
 struct SpatialGrid():
@@ -102,12 +103,54 @@ struct SpatialGrid():
         swap(env.velz, self.tmpvz)
     
     def calc_lj_forces_grid(self, mut env: SimdEnv, params:ParticleData) -> Float32:
+        # TODO
+        # Trzeba zmienić ten kod tak, żeby stosował siły tylko na cząstki w sąsiadujących komórkach gridu
+
+        var total_lj_energy: Float32 = 0.0
+        var lanes = iota[DType.int32, W]()
+        var n_i32 = Int32(env.particle_count)
+
+        for i in range(env.particle_count):
+            var xi = env.posx[i]
+            var yi = env.posy[i]
+            var zi = env.posz[i]
+            var fxi: Float32 = 0.0
+            var fyi: Float32 = 0.0
+            var fzi: Float32 = 0.0
+
+            # TODO
+            # Trzeba zmieić dokładnie tą pętle
+            # Prawdopodopnie trzeba zrobić sub-vector do którego wciągnie się wszystkie cząsteczki z sąsiadujących gridów
+            # Jak zrobic to w jak najmniejszsej złożoności obliczeniowej??
+
+            var block_size = self.cell_count[i] + self.cell_count[i+1] + self.cell_count[i-1]
+
+            for j in range(i + 1, env.particle_count, W):
+                var px = env.posx.unsafe_ptr().unsafe_load[width=W](j)
+                var py = env.posy.unsafe_ptr().unsafe_load[width=W](j)
+                var pz = env.posz.unsafe_ptr().unsafe_load[width=W](j)
+                var idx_mask = (SIMD[DType.int32, W](Int32(j)) + lanes).lt(n_i32)
+                var fx, fy, fz, energy = lj_block[W](
+                    xi, yi, zi, px, py, pz, params, idx_mask
+                )
+
+                fxi += fx.reduce_add()
+                fyi += fy.reduce_add()
+                fzi += fz.reduce_add()
+                total_lj_energy += energy.reduce_add()
+
+                var old_jx = env.accx.unsafe_ptr().unsafe_load[width=W](j)
+                env.accx.unsafe_ptr().unsafe_store[width=W](j, old_jx - fx / params.mass)
+                var old_jy = env.accy.unsafe_ptr().unsafe_load[width=W](j)
+                env.accy.unsafe_ptr().unsafe_store[width=W](j, old_jy - fy / params.mass)
+                var old_jz = env.accz.unsafe_ptr().unsafe_load[width=W](j)
+                env.accz.unsafe_ptr().unsafe_store[width=W](j, old_jz - fz / params.mass)
+
+            env.accx[i] += fxi / params.mass
+            env.accy[i] += fyi / params.mass
+            env.accz[i] += fzi / params.mass
+
+        return total_lj_energy
 
 
 
-
-
-
-
-
-    

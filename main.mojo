@@ -71,7 +71,7 @@ def main():
         epsilon=elem.get_epsilon(),
         mass=mass,
     )
-    var n_per_side = 10
+    var n_per_side = 14
 
     print("GENERATE GRID")
     var r_cut = Float32(3.0) * elem.get_sigma()
@@ -86,7 +86,10 @@ def main():
     print("RUNNING")
     while not displayer.should_close():
         for _ in range(4):
-            env.step(dt, gravity, box_limit, params)
+            grid.rebuild(env)
+            env.update_verlet_position(dt)
+            _ = grid.calc_lj_forces_grid(env, params)
+            env.update_verlet_vel_and_acc(dt, gravity, box_limit, params)
         displayer.draw_LSS(env.posx, env.posy, env.posz, env.particle_count, params.sigma)
 
     displayer.close()
