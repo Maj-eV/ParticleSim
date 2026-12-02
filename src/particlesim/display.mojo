@@ -107,6 +107,7 @@ struct Displayer():
             self.transforms[i] = make_instance_matrix(radius,posx[i], posy[i], posz[i])
         
         begin_drawing()
+
         clear_background(Color(18, 18, 24, 255))
 
         begin_mode_3d(self.camera)

@@ -7,6 +7,9 @@ struct Element(ImplicitlyCopyable):
     var sigma: Float32
     var epsilon: Float32
 
+    # TODO
+    # Ogarnij parametry dla mieszanin
+
     def __init__(out self, name: String, crit_press:Float32, crit_temp:Float32):
         self.crit_press = crit_press
         self.crit_temp = crit_temp

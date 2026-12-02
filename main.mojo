@@ -25,7 +25,7 @@ def generate_simd_env(
 
     if total_width * Float32(0.5) >= box_limit - element.get_sigma():
         print("UWAGA: Kostka cząstek jest większa niż box_limit! Zmniejsz n_per_side lub powiększ box.")
-
+# Przerzuc kontruktor do klasy
     for ix in range(n_per_side):
         for iy in range(n_per_side):
             for iz in range(n_per_side):
@@ -58,14 +58,14 @@ def generate_simd_env(
 
 def main():
     print("SETTING UP ENV")
-    var box_limit: Float32 = 200.0
-    var gravity: Float32 = 4.0
+    var box_limit: Float32 = 400.0
+    var gravity: Float32 = 10.0
 
 
     print("GENARATING PARTICLES")
     var elem = Element(name="Water", crit_press=647.1, crit_temp=220.6)
     print("PARTICLE - ", elem.get_name())
-    var mass: Float32 = 9.015
+    var mass: Float32 = 9.07
     var params = ParticleData(
         sigma=elem.get_sigma(),
         epsilon=elem.get_epsilon(),
@@ -76,7 +76,7 @@ def main():
     print("GENERATE GRID")
     var r_cut = Float32(3.0) * elem.get_sigma()
     var grid = SpatialGrid(box_limit, r_cut, n_per_side**3)
-    var dt: Float32 = 0.25 * 0.05 * 0.5 * ((params.sigma ** 2) * mass) / params.epsilon
+    var dt: Float32 = 0.003125* ((params.sigma ** 2) * mass) / params.epsilon
 
     var env = generate_simd_env(n_per_side=n_per_side, element=elem, box_limit=box_limit)
 
@@ -88,8 +88,10 @@ def main():
         for _ in range(4):
             grid.rebuild(env)
             env.update_verlet_position(dt)
-            _ = grid.calc_lj_forces_grid(env, params)
-            env.update_verlet_vel_and_acc(dt, gravity, box_limit, params)
+            var lj = grid.calc_lj_forces_with_grid(env, params)
+            var kinetic_and_potential = env.update_verlet_vel_and_acc(dt, gravity, box_limit, params)
+            # print(lj,',',kinetic_and_potential[0],',',kinetic_and_potential[1])
         displayer.draw_LSS(env.posx, env.posy, env.posz, env.particle_count, params.sigma)
+        
 
     displayer.close()

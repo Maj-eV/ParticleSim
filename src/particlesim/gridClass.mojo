@@ -18,6 +18,9 @@ struct SpatialGrid():
     var tmpvx: List[Float32]
     var tmpvy: List[Float32]
     var tmpvz: List[Float32]
+    var buf_x: List[Float32]
+    var buf_y: List[Float32]
+    var buf_z: List[Float32]
 
     def __init__(out self, box_limit:Float32, r_cut: Float32, particle_count:Int):
         self.grid_dim = max(1, Int(2*box_limit/r_cut))
@@ -34,6 +37,9 @@ struct SpatialGrid():
         self.tmpvx = []
         self.tmpvy = []
         self.tmpvz = []
+        self.buf_x = List[Float32](length=2048, fill=0.0)
+        self.buf_y = List[Float32](length=2048, fill=0.0)
+        self.buf_z = List[Float32](length=2048, fill=0.0)
         for _ in range(self.num_cells):
             self.cell_count.append(0)
             self.cell_start.append(0)
@@ -123,7 +129,6 @@ struct SpatialGrid():
             # Prawdopodopnie trzeba zrobić sub-vector do którego wciągnie się wszystkie cząsteczki z sąsiadujących gridów
             # Jak zrobic to w jak najmniejszsej złożoności obliczeniowej??
 
-            var block_size = self.cell_count[i] + self.cell_count[i+1] + self.cell_count[i-1]
 
             for j in range(i + 1, env.particle_count, W):
                 var px = env.posx.unsafe_ptr().unsafe_load[width=W](j)
@@ -151,6 +156,115 @@ struct SpatialGrid():
             env.accz[i] += fzi / params.mass
 
         return total_lj_energy
+
+    def calc_lj_forces_with_grid(mut self, mut env: SimdEnv, params:ParticleData) -> Float32:
+        var total_lj_energy: Float32 = 0.0
+        var lanes = iota[DType.int32, W]()
+        var inv_mass = 1.0/params.mass
+
+        for cz in range(self.grid_dim):
+            for cy in range(self.grid_dim):
+                for cx in range(self.grid_dim):
+                    # Allocating neighbouring cells into buffers
+                    var cid = cx + self.grid_dim * cy + self.grid_dim*self.grid_dim*cz
+                    var start_c = Int(self.cell_start[cid])
+                    var end_c = Int(self.cell_start[cid+1])
+                    if start_c == end_c:
+                        continue
+                    var m: Int = 0;
+                    var nx_min = max(0, cx-1)
+                    var nx_max = min(self.grid_dim -1, cx+1)
+                    for dz in range(-1,2):
+                        var nz = cz + dz
+                        if nz < 0 or nz >= self.grid_dim:
+                            continue
+                        for dy in range(-1, 2):
+                            var ny = cy+dy
+                            if ny < 0 or ny >= self.grid_dim:
+                                continue
+                            var base = ny * self.grid_dim + nz* self.grid_dim*self.grid_dim
+                            var start = Int(self.cell_start[nx_min+base])
+                            var end = Int(self.cell_start[nx_max + base + 1])
+                            var strip_len = end - start
+                            if strip_len == 0:
+                                continue
+                            
+                            while len(self.buf_x) < m + strip_len + W:
+                                self.buf_x.append(0.0)
+                                self.buf_y.append(0.0)
+                                self.buf_z.append(0.0)
+                            
+                            for cell in range(0, strip_len, W):
+                                self.buf_x.unsafe_ptr().unsafe_store[width=W](
+                                    m+cell, env.posx.unsafe_ptr().unsafe_load[width=W](start+cell))
+                                self.buf_y.unsafe_ptr().unsafe_store[width=W](
+                                    m+cell, env.posy.unsafe_ptr().unsafe_load[width=W](start+cell))
+                                self.buf_z.unsafe_ptr().unsafe_store[width=W](
+                                    m+cell, env.posz.unsafe_ptr().unsafe_load[width=W](start+cell))
+                            m+=strip_len
+                    var m_i32 = Int32(m)
+
+                    # Calculating forces
+                    var i = start_c
+
+                    while i+3 < end_c:
+                        var xi = env.posx.unsafe_ptr().unsafe_load[width=4](i)
+                        var yi = env.posy.unsafe_ptr().unsafe_load[width=4](i)
+                        var zi = env.posz.unsafe_ptr().unsafe_load[width=4](i)
+                        
+                        var fxi = SIMD[DType.float32, 4](0.0)
+                        var fyi = SIMD[DType.float32, 4](0.0)
+                        var fzi = SIMD[DType.float32, 4](0.0)
+
+                        for j in range(0, m, W):
+                            var px = self.buf_x.unsafe_ptr().unsafe_load[width=W](j)
+                            var py = self.buf_y.unsafe_ptr().unsafe_load[width=W](j)
+                            var pz = self.buf_z.unsafe_ptr().unsafe_load[width=W](j)
+                            var mask = (SIMD[DType.int32, W](Int32(j)) + lanes).lt(m_i32)
+
+                            comptime for u in range(4):
+                                var fx, fy, fz, e = lj_block[W](
+                                    xi[u], yi[u], zi[u], px, py, pz, params, mask
+                                )
+                                fxi[u] += fx.reduce_add()
+                                fyi[u] += fy.reduce_add()
+                                fzi[u] += fz.reduce_add()
+                                total_lj_energy += e.reduce_add()
+
+                        env.accx.unsafe_ptr().unsafe_store[width=4](i, fxi * inv_mass)
+                        env.accy.unsafe_ptr().unsafe_store[width=4](i, fyi * inv_mass)
+                        env.accz.unsafe_ptr().unsafe_store[width=4](i, fzi * inv_mass)
+                        i += 4
+
+                    while i < end_c:
+                        var xi = env.posx[i]
+                        var yi = env.posy[i]
+                        var zi = env.posz[i]
+                        var fxi: Float32 = 0.0
+                        var fyi: Float32 = 0.0
+                        var fzi: Float32 = 0.0
+
+                        for j in range(0, m, W):
+                            var px = self.buf_x.unsafe_ptr().unsafe_load[width=W](j)
+                            var py = self.buf_y.unsafe_ptr().unsafe_load[width=W](j)
+                            var pz = self.buf_z.unsafe_ptr().unsafe_load[width=W](j)
+                            var mask = (SIMD[DType.int32, W](Int32(j)) + lanes).lt(m_i32)
+
+                            var fx, fy, fz, e = lj_block[W](
+                                xi, yi, zi, px, py, pz, params, mask
+                            )
+                            fxi += fx.reduce_add()
+                            fyi += fy.reduce_add()
+                            fzi += fz.reduce_add()
+                            total_lj_energy += e.reduce_add()
+
+                        env.accx[i] = fxi * inv_mass
+                        env.accy[i] = fyi * inv_mass
+                        env.accz[i] = fzi * inv_mass
+                        i += 1
+
+        return total_lj_energy * 0.5
+
 
 
 

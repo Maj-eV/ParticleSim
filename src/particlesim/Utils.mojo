@@ -269,19 +269,3 @@ def build_instanced_sphere(
 
     return InstancedSphere(mesh, material)
 
-
-#  Kazda komórka ma losową wielkość (moze być zerowa)
-#  mamy cząstke X i wiemy w jakiej komórce leży (wiemy w jakiej komórce lezy kazda cząstka)
-#  znamy początek kazdej komorki w wekrorze cząstek oraz jego dlugość
-#  w zalezności od wielkosci gridu (jego brzegu) oznaczonego jako s mozeny zapisać indeksy komorek w gridzie jako:
-#  top layer: to co w middle layer ale do kazdego indeksu dodajemy s^2
-#  middle layer: i, i+1, i-1, i+s, i+s+1, i+s-1, i-s, i-s-1, i-s+1
-#  bottom layer: to co w middle layer tylko od kazdego indeksu odejmujemy s^2
-#  Jestesmy w stanie policzyć indeks kazdej komorki
-#  ISTOTNE: Przy brzegach komorki mogą nie istnieć i przejdziemy do innego wiersza lub poziomu.
-#           Trzeba znalezc jakies rozwiązanie na to ktore nie wygeneruje setek linijek kodu
-#  Pod kadym indeksem mamy dane i jej początku i wielkości
-#  Toretycznie jestesmy w stanie wyekstraktować dane cząstek potrzebnych
-#  
-#  Rozwiązanie do zaimplementowania w praktyce
-#  DODATKOWO: Sprawdz czy da sie skrocic kodowo ekstraksce potrzebnych indeksow komorek

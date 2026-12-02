@@ -105,8 +105,16 @@ struct SimdEnv():
 
         return total_lj_energy
     
-    def update_verlet_vel_and_acc(mut self, dt:Float32, gravity: Float32,box_limit:Float32, params: ParticleData):
+    def update_verlet_vel_and_acc(mut self, dt:Float32, gravity: Float32,box_limit:Float32, params: ParticleData) -> Tuple[Float32, Float32]:
         var limit = box_limit -0.5 * params.sigma
+        var inv_mass = 1.0/params.mass
+        var lanes = iota[DType.int32, W]()
+        var n_i32 = Int32(self.particle_count)
+
+        var ek_sum = SIMD[DType.float32, W](0.0)
+        var ep_wall_sum = SIMD[DType.float32, W](0.0)
+        var ep_grav_sum = SIMD[DType.float32, W](0.0)
+
         for i in range(0, self.particle_count, W):
             var px = self.posx.unsafe_ptr().unsafe_load[width=W](i)
             var vx = self.velx.unsafe_ptr().unsafe_load[width=W](i)
@@ -120,35 +128,53 @@ struct SimdEnv():
 
             ay-=gravity
 
-            var d_pos = max(px-limit, Float32(0.0))
-            var d_neg = max(-limit-px, Float32(0.0))
-            ax += K * (d_neg - d_pos) / params.mass
+            var d_pos_x = max(px - limit, Float32(0.0))
+            var d_neg_x = max(-limit - px, Float32(0.0))
+            ax += K * (d_neg_x - d_pos_x) * inv_mass
 
-            d_pos = max(py-limit, Float32(0.0))
-            d_neg = max(-limit-py, Float32(0.0))
-            ay += K * (d_neg - d_pos) / params.mass
+            var d_pos_y = max(py - limit, Float32(0.0))
+            var d_neg_y = max(-limit - py, Float32(0.0))
+            ay += K * (d_neg_y - d_pos_y) * inv_mass
 
-            d_pos = max(pz-limit, Float32(0.0))
-            d_neg = max(-limit-pz, Float32(0.0))
-            az += K * (d_neg - d_pos) / params.mass
+            var d_pos_z = max(pz - limit, Float32(0.0))
+            var d_neg_z = max(-limit - pz, Float32(0.0))
+            az += K * (d_neg_z - d_pos_z) * inv_mass
 
             self.accx.unsafe_ptr().unsafe_store[width=W](i, ax)
             self.accy.unsafe_ptr().unsafe_store[width=W](i, ay)
             self.accz.unsafe_ptr().unsafe_store[width=W](i, az)
 
-            var vx_new = vx + Float32(0.5)*dt*ax
-            var vy_new = vy + Float32(0.5)*dt*ay
-            var vz_new = vz + Float32(0.5)*dt*az
+            var vx_new = vx + Float32(0.5) * dt * ax
+            var vy_new = vy + Float32(0.5) * dt * ay
+            var vz_new = vz + Float32(0.5) * dt * az
 
             self.velx.unsafe_ptr().unsafe_store[width=W](i, vx_new)
             self.vely.unsafe_ptr().unsafe_store[width=W](i, vy_new)
             self.velz.unsafe_ptr().unsafe_store[width=W](i, vz_new)
+
+            var mask = (SIMD[DType.int32, W](Int32(i)) + lanes).lt(n_i32)
+
+            var v2 = vx_new * vx_new + vy_new * vy_new + vz_new * vz_new
+            ek_sum += mask.select(v2, 0.0)
+
+            var d2 = (
+                d_pos_x * d_pos_x + d_neg_x * d_neg_x
+                + d_pos_y * d_pos_y + d_neg_y * d_neg_y
+                + d_pos_z * d_pos_z + d_neg_z * d_neg_z
+            )
+            ep_wall_sum += mask.select(d2, 0.0)
+            ep_grav_sum += mask.select(py, 0.0)
+
+        var kinetic_energy = Float32(0.5) * params.mass * ek_sum.reduce_add()
+        var potential_energy = (Float32(0.5) * K * ep_wall_sum.reduce_add() + params.mass * gravity * ep_grav_sum.reduce_add())
+
+        return kinetic_energy, potential_energy
     
 
     def step(mut self, dt:Float32,gravity:Float32,box_limit:Float32,params:ParticleData) -> None:
         self.update_verlet_position(dt)
         _ = self.calc_lj_forces_simple(params)
-        self.update_verlet_vel_and_acc(dt, gravity,box_limit,params)
+        _, _ = self.update_verlet_vel_and_acc(dt, gravity,box_limit,params)
 
 
 
@@ -176,7 +202,7 @@ def lj_block[width: Int](
     var r_cut2 = r_cut * r_cut
     var active_mask = mask & r2.gt(Float32(0.0)) & r2.lt(r_cut2)
 
-    var safe_r2 = max(r2, Float32(1e-12))
+    var safe_r2 = max(r2, Float32(0.5)*params.sigma*params.sigma)
     var sr2 = (params.sigma * params.sigma) / safe_r2
     var sr6 = sr2 * sr2 * sr2
     var sr12 = sr6 * sr6
