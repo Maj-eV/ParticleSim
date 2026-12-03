@@ -6,7 +6,6 @@ from raylib import (
     CAMERA_ORBITAL, begin_mode_3d, draw_cube_wires, end_mode_3d, draw_sphere, Color, is_mouse_button_down, MOUSE_BUTTON_LEFT, get_mouse_delta, rcamera, get_mouse_wheel_move, is_key_pressed, KEY_R
 )
 from raylib.gui import Gui, GuiCheckBox, GuiSlider, Rectangle
-from .particleClass import Particle
 from raylib.types import Matrix
 
 from .Utils import InstancedSphere, build_instanced_sphere, make_instance_matrix
@@ -55,43 +54,6 @@ struct Displayer():
         if is_key_pressed(KEY_R):
             self.camera.position = Vector3(2400.0, 1800.0, 2400.0)
             self.camera.target = Vector3(0.0, 0.0, 0.0)
-
-    def draw_OOP(mut self, particles: List[Particle]) -> None:
-        self.update_camera()
-        # Dopasuj rozmiar bufora macierzy tylko raz (lub gdy zmieni się liczba cząstek)
-        var n = len(particles)
-        if len(self.transforms) != n:
-            self.transforms.clear()
-            for _ in range(n):
-                self.transforms.append(make_instance_matrix(1.0, 0.0, 0.0, 0.0))
-
-        # Zaktualizuj pozycje i promienie cząstek
-        for i in range(n):
-            var coords = particles[i].get_position()
-            var radius = particles[i].get_sigma() * 0.5
-            self.transforms[i] = make_instance_matrix(
-                radius, coords[0], coords[1], coords[2]
-            )
-
-        begin_drawing()
-        clear_background(Color(18, 18, 24, 255))
-
-        begin_mode_3d(self.camera)
-
-        draw_cube_wires(
-            Vector3(0.0, 0.0, 0.0),
-            self.box_size,
-            self.box_size,
-            self.box_size,
-            Color(100, 200, 255, 255),
-        )
-
-        # Zamiast pętli z draw_sphere -> 1 wywołanie dla wszystkich cząstek naraz:
-        self.sphere_renderer.draw(self.transforms)
-
-        end_mode_3d()
-        draw_fps(15, 15)
-        end_drawing()
     
 
     def draw_LSS(mut self, posx:List[Float32], posy:List[Float32], posz:List[Float32], particle_count:Int, sigma:Float32):

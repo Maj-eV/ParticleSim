@@ -1,5 +1,6 @@
 from std.math import iota
 from std.sys import simd_width_of
+from .Utils import lj_block
 
 
 comptime W = simd_width_of[DType.float32]()
@@ -169,54 +170,5 @@ struct SimdEnv():
         var potential_energy = (Float32(0.5) * K * ep_wall_sum.reduce_add() + params.mass * gravity * ep_grav_sum.reduce_add())
 
         return kinetic_energy, potential_energy
-    
-
-    def step(mut self, dt:Float32,gravity:Float32,box_limit:Float32,params:ParticleData) -> None:
-        self.update_verlet_position(dt)
-        _ = self.calc_lj_forces_simple(params)
-        _, _ = self.update_verlet_vel_and_acc(dt, gravity,box_limit,params)
-
-
-
-
-
-def lj_block[width: Int](
-    xi:Float32, yi:Float32, zi:Float32,
-    px: SIMD[DType.float32, width],
-    py: SIMD[DType.float32, width],
-    pz: SIMD[DType.float32, width],
-    params: ParticleData,
-    mask: SIMD[DType.bool, width]
-) -> Tuple[
-    SIMD[DType.float32, width],
-    SIMD[DType.float32, width],
-    SIMD[DType.float32, width],
-    SIMD[DType.float32, width]
-]:
-    var dx = xi - px
-    var dy = yi - py
-    var dz = zi - pz
-
-    var r2 = dx * dx + dy * dy + dz * dz
-    var r_cut = Float32(3.0) * params.sigma
-    var r_cut2 = r_cut * r_cut
-    var active_mask = mask & r2.gt(Float32(0.0)) & r2.lt(r_cut2)
-
-    var safe_r2 = max(r2, Float32(0.5)*params.sigma*params.sigma)
-    var sr2 = (params.sigma * params.sigma) / safe_r2
-    var sr6 = sr2 * sr2 * sr2
-    var sr12 = sr6 * sr6
-
-    comptime INV_RC6: Float32 = 1.0 / 729.0
-    comptime INV_RC12: Float32 = INV_RC6 * INV_RC6
-    var raw_energy = Float32(4.0) * params.epsilon * ((sr12 - sr6) - (INV_RC12 - INV_RC6))
-    var force_mag = Float32(24.0) * params.epsilon * (Float32(2.0) * sr12 - sr6) / safe_r2
-
-    var fx = active_mask.select(force_mag * dx, Float32(0.0))
-    var fy = active_mask.select(force_mag * dy, Float32(0.0))
-    var fz = active_mask.select(force_mag * dz, Float32(0.0))
-    var energy = active_mask.select(raw_energy, Float32(0.0))
-
-    return (fx, fy, fz, energy)
 
 

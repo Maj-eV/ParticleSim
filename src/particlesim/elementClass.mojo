@@ -1,5 +1,3 @@
-from std.math import sqrt
-
 struct Element(ImplicitlyCopyable):
     var name: String
     var crit_temp: Float32

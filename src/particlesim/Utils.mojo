@@ -1,5 +1,4 @@
-import std.math
-from .particleClass import Particle
+from .longSIMDSimulation import ParticleData
 from std.memory import Pointer
 from std.origin import ImmutAnyOrigin, MutAnyOrigin
 from raylib.types import Color, Material, Matrix, Mesh, Shader, MaterialMap
@@ -13,140 +12,6 @@ from raylib.c import (
     UnloadMaterial,
     SetShaderValue
 )
-
-def vector_length(coordinates: SIMD[DType.float32, 4]) -> Float32:
-    return std.math.sqrt((coordinates**2).reduce_add())
-
-def get_distance(p1: Particle, p2: Particle) -> Float32:
-    var pos1 = p1.get_position()
-    var pos2 = p2.get_position()
-    var delta = pos1 - pos2
-    delta[3] = 0
-    return vector_length(delta)
-
-def get_dist_vector(p1:Particle, p2:Particle) -> SIMD[DType.float32, 4]:
-    var pos1 = p1.get_position()
-    var pos2 = p2.get_position()
-    var total = pos1 - pos2
-    total[3] = 0
-    return total
-
-def get_normal_vector(p1:Particle, p2:Particle) -> SIMD[DType.float32, 4]:
-    if get_distance(p1,p2) == 0:
-        return SIMD[DType.float32, 4](0.0, 0.0, 0.0, 0.0)
-    return get_dist_vector(p1,p2)/get_distance(p1,p2)
-
-def lennard_jones(p1: Particle, p2: Particle) -> Tuple[Float32, Float32]:
-    var s1 = p1.get_sigma()
-    var s2 = p2.get_sigma()
-    var e1 = p1.get_epsilon()
-    var e2 = p2.get_epsilon()
-    var avg_sigma = (s1+s2)/2
-    var geo_avg_epsilon = std.math.sqrt(e1*e2)
-    var distance = get_distance(p1, p2)
-    # if distance > avg_sigma * 2.5:
-    #     return 0.0
-    # var min_dist = avg_sigma * 0.55
-    # var safe_clamp = max(distance, min_dist)
-    var pos_force = (avg_sigma/distance)**12
-    var neg_force = (avg_sigma/distance)**6
-    return (4 * geo_avg_epsilon * (pos_force - neg_force), 24 * geo_avg_epsilon * (2*neg_force-1) * neg_force/distance)
-
-def lennard_jones_pair(p1: Particle, p2: Particle) -> Tuple[Float32, SIMD[DType.float32, 4]]:
-    var delta = p1.get_position() - p2.get_position()
-    delta[3] = 0.0
-    var r2 = (delta * delta).reduce_add()
-    var avg_sigma = Float32(0.5) * (p1.get_sigma() + p2.get_sigma())
-    var r_cut = Float32(3.0) * avg_sigma
-    if r2 >= r_cut * r_cut or r2 == Float32(0.0):
-        return (Float32(0.0), SIMD[DType.float32, 4](0.0, 0.0, 0.0, 0.0))
-
-    var e1 = p1.get_epsilon()
-    var e2 = p2.get_epsilon()
-    var geo_avg_epsilon = e1 if e1 == e2 else std.math.sqrt(e1 * e2)
-
-    var s2 = (avg_sigma * avg_sigma) / r2
-    var inv_r6 = s2 * s2 * s2
-    var inv_r12 = inv_r6 * inv_r6
-
-    comptime INV_RC6: Float32 = 1.0 / 729.0
-    comptime INV_RC12: Float32 = INV_RC6 * INV_RC6
-    var energy = Float32(4.0) * geo_avg_epsilon * ((inv_r12 - inv_r6) - (INV_RC12 - INV_RC6))
-    var force_over_r = Float32(24.0) * geo_avg_epsilon * (Float32(2.0) * inv_r12 - inv_r6) / r2
-    return (energy, force_over_r * delta)
-
-def simple_wall_collision(box_size: Float32, mut p1: Particle):
-    var coords = p1.get_position()
-    var vel = p1.v_direction()
-    var limit = box_size - 0.5 * p1.get_sigma()
-
-    for axis in range(3):
-        if coords[axis] > limit:
-            coords[axis] = max(-limit, 2.0 * limit - coords[axis])
-            if vel[axis] > 0.0:
-                vel[axis] = -vel[axis]
-        elif coords[axis] < -limit:
-            coords[axis] = min(limit, -2.0 * limit - coords[axis])
-            if vel[axis] < 0.0:
-                vel[axis] = -vel[axis]
-
-    p1.set_pos(coords)
-    p1.set_vel_vector(vel)
-
-def lj_wall_collision(box_size: Float32, mut p1: Particle) -> Float32:
-    var coords = p1.get_position()
-    var sigma_wall = Float32(0.5) * p1.get_sigma()
-    var eps = p1.get_epsilon()
-    var r_cut = Float32(1.122462) * sigma_wall  # 2^(1/6) * sigma_wall
-    var d_min = Float32(0.15) * sigma_wall      # zabezpieczenie przed d <= 0
-
-    var wall_force = SIMD[DType.float32, 4](0.0, 0.0, 0.0, 0.0)
-    var wall_energy: Float32 = 0.0
-
-    for axis in range(3):
-        var d_plus = box_size - coords[axis]
-        if d_plus < r_cut:
-            var d = max(d_plus, d_min)
-            var inv_r6 = (sigma_wall / d) ** 6
-            var inv_r12 = inv_r6 * inv_r6
-            var f_mag = Float32(24.0) * eps * (Float32(2.0) * inv_r12 - inv_r6) / d
-            wall_force[axis] -= f_mag
-            wall_energy += Float32(4.0) * eps * (inv_r12 - inv_r6) + eps
-
-        var d_minus = box_size + coords[axis]
-        if d_minus < r_cut:
-            var d = max(d_minus, d_min)
-            var inv_r6 = (sigma_wall / d) ** 6
-            var inv_r12 = inv_r6 * inv_r6
-            var f_mag = Float32(24.0) * eps * (Float32(2.0) * inv_r12 - inv_r6) / d
-            wall_force[axis] += f_mag
-            wall_energy += Float32(4.0) * eps * (inv_r12 - inv_r6) + eps
-
-    p1.force += wall_force
-    return wall_energy
-
-def spring_wall_collision(box_size: Float32, mut p1: Particle) -> Float32:
-    var coords = p1.get_position()
-    var limit = box_size - Float32(0.5) * p1.get_sigma()
-    var k: Float32 = 10000.0
-
-    var wall_force = SIMD[DType.float32, 4](0.0, 0.0, 0.0, 0.0)
-    var wall_energy: Float32 = 0.0
-
-    for axis in range(3):
-        if coords[axis] > limit:
-            var d = coords[axis] - limit
-            wall_force[axis] -= k * d
-            wall_energy += Float32(0.5) * k * d * d
-        elif coords[axis] < -limit:
-            var d = -limit - coords[axis]
-            wall_force[axis] += k * d
-            wall_energy += Float32(0.5) * k * d * d
-
-    p1.force += wall_force
-    return wall_energy
-
-
 
 # GRAPHIC UTILS
 
@@ -269,3 +134,43 @@ def build_instanced_sphere(
 
     return InstancedSphere(mesh, material)
 
+# PHYSICS UTILS
+
+def lj_block[width: Int](
+    xi:Float32, yi:Float32, zi:Float32,
+    px: SIMD[DType.float32, width],
+    py: SIMD[DType.float32, width],
+    pz: SIMD[DType.float32, width],
+    params: ParticleData,
+    mask: SIMD[DType.bool, width]
+) -> Tuple[
+    SIMD[DType.float32, width],
+    SIMD[DType.float32, width],
+    SIMD[DType.float32, width],
+    SIMD[DType.float32, width]
+]:
+    var dx = xi - px
+    var dy = yi - py
+    var dz = zi - pz
+
+    var r2 = dx * dx + dy * dy + dz * dz
+    var r_cut = Float32(3.0) * params.sigma
+    var r_cut2 = r_cut * r_cut
+    var active_mask = mask & r2.gt(Float32(0.0)) & r2.lt(r_cut2)
+
+    var safe_r2 = max(r2, Float32(0.5)*params.sigma*params.sigma)
+    var sr2 = (params.sigma * params.sigma) / safe_r2
+    var sr6 = sr2 * sr2 * sr2
+    var sr12 = sr6 * sr6
+
+    comptime INV_RC6: Float32 = 1.0 / 729.0
+    comptime INV_RC12: Float32 = INV_RC6 * INV_RC6
+    var raw_energy = Float32(4.0) * params.epsilon * ((sr12 - sr6) - (INV_RC12 - INV_RC6))
+    var force_mag = Float32(24.0) * params.epsilon * (Float32(2.0) * sr12 - sr6) / safe_r2
+
+    var fx = active_mask.select(force_mag * dx, Float32(0.0))
+    var fy = active_mask.select(force_mag * dy, Float32(0.0))
+    var fz = active_mask.select(force_mag * dz, Float32(0.0))
+    var energy = active_mask.select(raw_energy, Float32(0.0))
+
+    return (fx, fy, fz, energy)
