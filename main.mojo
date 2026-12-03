@@ -3,18 +3,17 @@ from src.particlesim.elementClass import Element
 from src.particlesim.display import Displayer
 from src.particlesim.gridClass import SpatialGrid
 from std.random import randn_float64
-from std.math import sqrt, pi, log
-
+from std.math import sqrt
 
 
 comptime MASS: Float32 = 9.07
 comptime BOX_LIMIT: Float32 = 200
-comptime PARTS_PER_DIM = 14
+comptime PARTS_PER_DIM = 20
 comptime CRIT_TEMP = 220.6
 comptime CRIT_PRESS = 647.1
 comptime GRAVITY = 10.0
 comptime ELEM_NAME = "Water"
-comptime ENERGY_LEVELLING = 0.8
+comptime ENERGY_LEVELLING =1.0 - GRAVITY*MASS*PARTS_PER_DIM/(2*K*BOX_LIMIT) #To jest do poprawy
 
 
 
@@ -98,11 +97,10 @@ def init_displayer(box_size: Float32) -> Displayer:
 
 
 
-
 def run_sim(mut displayer:Displayer, mut environment:SimdEnv, mut grid:SpatialGrid, imm params: ParticleData, imm gravity: Float32, imm gamma:Float32,imm box_limit: Float32, imm dt:Float32):
     print("RUNNING")
     while not displayer.should_close():
-        for _ in range(4):
+        for _ in range(8):
             grid.rebuild(environment)
             environment.update_verlet_position(dt)
             var lj = grid.calc_lj_forces_with_grid(environment, params)

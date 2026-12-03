@@ -111,7 +111,7 @@ struct SimdEnv():
         var inv_mass = 1.0/params.mass
         var lanes = iota[DType.int32, W]()
         var n_i32 = Int32(self.particle_count)
-        # var one = SIMD[DType.float32, W](1.0)
+        var one = SIMD[DType.float32, W](1.0)
 
         var ek_sum = SIMD[DType.float32, W](0.0)
         var ep_wall_sum = SIMD[DType.float32, W](0.0)
@@ -132,24 +132,22 @@ struct SimdEnv():
 
             var d_pos_x = max(px - limit, Float32(0.0))
             var d_neg_x = max(-limit - px, Float32(0.0))
-            # var s_pos_x = vx.lt(Float32(0.0)).select(gamma, one)
-            # var s_neg_x = vx.gt(Float32(0.0)).select(gamma, one)
-            # ax += K * (d_neg_x * s_neg_x - d_pos_x * s_pos_x) * inv_mass
-            ax += K * (d_neg_x - d_pos_x) * inv_mass
+            var s_pos_x = vx.lt(Float32(0.0)).select(gamma, one)
+            var s_neg_x = vx.gt(Float32(0.0)).select(gamma, one)
+            ax += K * (d_neg_x * s_neg_x - d_pos_x * s_pos_x) * inv_mass
+
 
             var d_pos_y = max(py - limit, Float32(0.0))
             var d_neg_y = max(-limit - py, Float32(0.0))
-            # var s_pos_y = vy.lt(Float32(0.0)).select(gamma, one)
-            # var s_neg_y = vy.gt(Float32(0.0)).select(gamma, one)
-            # ay += K * (d_neg_y * s_neg_y - d_pos_y * s_pos_y) * inv_mass
-            ay += K * (d_neg_y - d_pos_y) * inv_mass
+            var s_pos_y = vy.lt(Float32(0.0)).select(gamma, one)
+            var s_neg_y = vy.gt(Float32(0.0)).select(gamma, one)
+            ay += K * (d_neg_y * s_neg_y - d_pos_y * s_pos_y) * inv_mass
 
             var d_pos_z = max(pz - limit, Float32(0.0))
             var d_neg_z = max(-limit - pz, Float32(0.0))
-            # var s_pos_z = vz.lt(Float32(0.0)).select(gamma, one)
-            # var s_neg_z = vz.gt(Float32(0.0)).select(gamma, one)
-            # az += K * (d_neg_z * s_neg_z - d_pos_z * s_pos_z) * inv_mass
-            az += K * (d_neg_z - d_pos_z) * inv_mass
+            var s_pos_z = vz.lt(Float32(0.0)).select(gamma, one)
+            var s_neg_z = vz.gt(Float32(0.0)).select(gamma, one)
+            az += K * (d_neg_z * s_neg_z - d_pos_z * s_pos_z) * inv_mass
 
             self.accx.unsafe_ptr().unsafe_store[width=W](i, ax)
             self.accy.unsafe_ptr().unsafe_store[width=W](i, ay)
@@ -168,16 +166,12 @@ struct SimdEnv():
             var v2 = vx_new * vx_new + vy_new * vy_new + vz_new * vz_new
             ek_sum += mask.select(v2, 0.0)
 
-            # var d2 = (
-            #     s_pos_x * d_pos_x * d_pos_x + s_neg_x * d_neg_x * d_neg_x
-            #     + s_pos_y * d_pos_y * d_pos_y + s_neg_y * d_neg_y * d_neg_y
-            #     + s_pos_z * d_pos_z * d_pos_z + s_neg_z * d_neg_z * d_neg_z
-            # )
             var d2 = (
-                d_pos_x * d_pos_x + d_neg_x * d_neg_x
-                + d_pos_y * d_pos_y + d_neg_y * d_neg_y
-                + d_pos_z * d_pos_z + d_neg_z * d_neg_z
+                s_pos_x * d_pos_x * d_pos_x + s_neg_x * d_neg_x * d_neg_x
+                + s_pos_y * d_pos_y * d_pos_y + s_neg_y * d_neg_y * d_neg_y
+                + s_pos_z * d_pos_z * d_pos_z + s_neg_z * d_neg_z * d_neg_z
             )
+
             ep_wall_sum += mask.select(d2, 0.0)
             ep_grav_sum += mask.select(py, 0.0)
 
