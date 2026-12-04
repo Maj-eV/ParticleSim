@@ -1,4 +1,4 @@
-from std.math import iota
+from std.math import iota, max, min
 from std.sys import simd_width_of
 from .Utils import lj_block
 
@@ -106,11 +106,12 @@ struct SimdEnv():
 
         return total_lj_energy
     
-    def update_verlet_vel_and_acc(mut self, dt:Float32, gravity: Float32,box_limit:Float32, params: ParticleData) -> Tuple[Float32, Float32]:
+    def update_verlet_vel_and_acc(mut self, dt:Float32, gravity: Float32,box_limit:Float32, params: ParticleData, gamma: Float32) -> Tuple[Float32, Float32]:
         var limit = box_limit -0.5 * params.sigma
         var inv_mass = 1.0/params.mass
         var lanes = iota[DType.int32, W]()
         var n_i32 = Int32(self.particle_count)
+        var one = SIMD[DType.float32, W](1.0)
 
         var ek_sum = SIMD[DType.float32, W](0.0)
         var ep_wall_sum = SIMD[DType.float32, W](0.0)
@@ -131,15 +132,22 @@ struct SimdEnv():
 
             var d_pos_x = max(px - limit, Float32(0.0))
             var d_neg_x = max(-limit - px, Float32(0.0))
-            ax += K * (d_neg_x - d_pos_x) * inv_mass
+            var s_pos_x = vx.lt(Float32(0.0)).select(gamma, one)
+            var s_neg_x = vx.gt(Float32(0.0)).select(gamma, one)
+            ax += K * (d_neg_x * s_neg_x - d_pos_x * s_pos_x) * inv_mass
+
 
             var d_pos_y = max(py - limit, Float32(0.0))
             var d_neg_y = max(-limit - py, Float32(0.0))
-            ay += K * (d_neg_y - d_pos_y) * inv_mass
+            var s_pos_y = vy.lt(Float32(0.0)).select(gamma, one)
+            var s_neg_y = vy.gt(Float32(0.0)).select(gamma, one)
+            ay += K * (d_neg_y * s_neg_y - d_pos_y * s_pos_y) * inv_mass
 
             var d_pos_z = max(pz - limit, Float32(0.0))
             var d_neg_z = max(-limit - pz, Float32(0.0))
-            az += K * (d_neg_z - d_pos_z) * inv_mass
+            var s_pos_z = vz.lt(Float32(0.0)).select(gamma, one)
+            var s_neg_z = vz.gt(Float32(0.0)).select(gamma, one)
+            az += K * (d_neg_z * s_neg_z - d_pos_z * s_pos_z) * inv_mass
 
             self.accx.unsafe_ptr().unsafe_store[width=W](i, ax)
             self.accy.unsafe_ptr().unsafe_store[width=W](i, ay)
@@ -159,10 +167,11 @@ struct SimdEnv():
             ek_sum += mask.select(v2, 0.0)
 
             var d2 = (
-                d_pos_x * d_pos_x + d_neg_x * d_neg_x
-                + d_pos_y * d_pos_y + d_neg_y * d_neg_y
-                + d_pos_z * d_pos_z + d_neg_z * d_neg_z
+                s_pos_x * d_pos_x * d_pos_x + s_neg_x * d_neg_x * d_neg_x
+                + s_pos_y * d_pos_y * d_pos_y + s_neg_y * d_neg_y * d_neg_y
+                + s_pos_z * d_pos_z * d_pos_z + s_neg_z * d_neg_z * d_neg_z
             )
+
             ep_wall_sum += mask.select(d2, 0.0)
             ep_grav_sum += mask.select(py, 0.0)
 
