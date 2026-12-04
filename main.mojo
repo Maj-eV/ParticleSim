@@ -1,18 +1,20 @@
-from src.particlesim.longSIMDSimulation import SimdEnv, ParticleData
+from src.particlesim.longSIMDSimulation import SimdEnv, ParticleData, K
 from src.particlesim.elementClass import Element
 from src.particlesim.display import Displayer
 from src.particlesim.gridClass import SpatialGrid
 from std.random import randn_float64
-
+from std.math import sqrt
 
 
 comptime MASS: Float32 = 9.07
 comptime BOX_LIMIT: Float32 = 200
-comptime PARTS_PER_DIM = 1
+comptime PARTS_PER_DIM = 20
 comptime CRIT_TEMP = 220.6
 comptime CRIT_PRESS = 647.1
 comptime GRAVITY = 10.0
 comptime ELEM_NAME = "Water"
+comptime ENERGY_LEVELLING =1.0 - GRAVITY*MASS*PARTS_PER_DIM/(2*K*BOX_LIMIT) #To jest do poprawy
+
 
 
 def generate_simd_env(
@@ -95,14 +97,14 @@ def init_displayer(box_size: Float32) -> Displayer:
 
 
 
-def run_sim(mut displayer:Displayer, mut environment:SimdEnv, mut grid:SpatialGrid, imm params: ParticleData, imm gravity: Float32, imm box_limit: Float32, imm dt:Float32):
+def run_sim(mut displayer:Displayer, mut environment:SimdEnv, mut grid:SpatialGrid, imm params: ParticleData, imm gravity: Float32, imm gamma:Float32,imm box_limit: Float32, imm dt:Float32):
     print("RUNNING")
     while not displayer.should_close():
-        for _ in range(4):
+        for _ in range(8):
             grid.rebuild(environment)
             environment.update_verlet_position(dt)
             var lj = grid.calc_lj_forces_with_grid(environment, params)
-            var kinetic, potential = environment.update_verlet_vel_and_acc(dt, gravity, box_limit, params)
+            var kinetic, potential = environment.update_verlet_vel_and_acc(dt, gravity, box_limit, params, gamma)
             # print(kinetic+potential+lj)
         displayer.draw_LSS(environment.posx, environment.posy, environment.posz, environment.particle_count, params.sigma)
     displayer.close()
@@ -115,5 +117,5 @@ def main():
     var grid = generate_grid(elem, params)
     var displayer = init_displayer(BOX_LIMIT)
     
-    run_sim(displayer, env, grid ,params, GRAVITY, BOX_LIMIT, dt)
+    run_sim(displayer, env, grid ,params, GRAVITY,ENERGY_LEVELLING ,BOX_LIMIT, dt)
     
