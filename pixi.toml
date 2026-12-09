@@ -7,10 +7,14 @@ version = "0.1.0"
 preview = ["pixi-build"]
 
 [tasks]
-start = "mojo run -Xlinker -L$CONDA_PREFIX/lib -Xlinker -lraylib -Xlinker -lraygui main.mojo"
 test = "mojo run ./src/particlesim/display.mojo"
 build = "mojo build -Xlinker -L$CONDA_PREFIX/lib -Xlinker -lraylib -Xlinker -lraygui main.mojo -o partsim"
+
+[tasks.start]
+args = ["parts_per_dim", "box_size"]
+cmd = "mojo run -Xlinker -L$CONDA_PREFIX/lib -Xlinker -lraylib -Xlinker -lraygui main.mojo"
 
 [dependencies]
 raylib_mojo = { path = "../raylib_mojo" }
 mojo = ">=1.0.0,<2"
+python = ">=3.15.2,<3.16"

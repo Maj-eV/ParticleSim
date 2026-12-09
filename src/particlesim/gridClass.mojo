@@ -109,8 +109,6 @@ struct SpatialGrid():
         swap(env.velz, self.tmpvz)
     
     def calc_lj_forces_grid(self, mut env: SimdEnv, params:ParticleData) -> Float32:
-        # TODO
-        # Trzeba zmienić ten kod tak, żeby stosował siły tylko na cząstki w sąsiadujących komórkach gridu
 
         var total_lj_energy: Float32 = 0.0
         var lanes = iota[DType.int32, W]()
@@ -123,11 +121,6 @@ struct SpatialGrid():
             var fxi: Float32 = 0.0
             var fyi: Float32 = 0.0
             var fzi: Float32 = 0.0
-
-            # TODO
-            # Trzeba zmieić dokładnie tą pętle
-            # Prawdopodopnie trzeba zrobić sub-vector do którego wciągnie się wszystkie cząsteczki z sąsiadujących gridów
-            # Jak zrobic to w jak najmniejszsej złożoności obliczeniowej??
 
 
             for j in range(i + 1, env.particle_count, W):
