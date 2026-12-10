@@ -17,7 +17,7 @@ def init_table(db_path: str = "particle.db", table_name:str = "PARTICLES") -> No
                          NAME TEXT NOT NULL,
                          MASS REAL NOT NULL CHECK(MASS > 0),
                          CRIT_T REAL NOT NULL CHECK(CRIT_T > 0),
-                         CRIT_p REAL NOT NULL CHECK(CRIT_P > 0),
+                         CRIT_P REAL NOT NULL CHECK(CRIT_P > 0),
                          COLOR TEXT NOT NULL DEFAULT '#1e90ff'
                      ) STRICT
                      """)
@@ -33,7 +33,7 @@ def add_particle(
     with sqlite3.connect(db_path) as conn:
         conn.execute("""
                      INSERT INTO PARTICLES (NAME,MASS,CRIT_T,CRIT_P,COLOR)
-                     VALUES (:NAME, :MASS, :CRIT_T, :CRIT_P, :COLOR)
+                     VALUES (:name, :mass, :crit_t, :crit_p, :color)
                      """,
                      {
                          "name":name,
@@ -79,13 +79,29 @@ def get_particles(db_path:str,
         conditions.append("CRIT_P <= :max_cp")
         params["max_cp"] = max_cp
     
-    query = "SELECT NAME, MASS, CRIT_T, CRIT_P FROM PARTICLES"
+    query = "SELECT NAME, MASS, CRIT_T, CRIT_P, COLOR FROM PARTICLES"
     if conditions:
         query += " WHERE " + " AND ".join(conditions)
 
     with sqlite3.connect(f"file:{db_path}?mode=ro", uri=True) as conn:
         
         return conn.execute(query, params).fetchall()
+
+def get_color(db_path:str,
+              particle_id:int
+)->str:
+    with sqlite3.connect(db_path) as conn:
+        color = conn.execute("""
+                     SELECT COLOR FROM PARTICLES WHERE PARTICLE_ID = ?
+                     """,
+                     (particle_id,)
+                     ).fetchone()
+        if color is None:
+            raise ValueError(f"[ERROR]  No particle with id {particle_id}")
+        return color[0]
+
+
+        
 
 
 

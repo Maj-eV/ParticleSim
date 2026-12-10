@@ -10,7 +10,13 @@ preview = ["pixi-build"]
 test = "mojo run ./src/particlesim/display.mojo"
 build = "mojo build -Xlinker -L$CONDA_PREFIX/lib -Xlinker -lraylib -Xlinker -lraygui main.mojo -o partsim"
 start = "mojo run -Xlinker -L$CONDA_PREFIX/lib -Xlinker -lraylib -Xlinker -lraygui main.mojo"
+
+
 [dependencies]
 raylib_mojo = { path = "../raylib_mojo" }
 mojo = ">=1.0.0,<2"
-python = ">=3.15.2,<3.16"
+python = ">=3.12.2,<3.16"
+
+[activation.env]
+MOJO_PYTHON_LIBRARY = "/usr/lib/x86_64-linux-gnu/libpython3.12.so"
+
