@@ -4,7 +4,7 @@ from src.particlesim.display import Displayer
 from src.particlesim.gridClass import SpatialGrid
 from std.random import randn_float64
 from std.math import sqrt
-
+from std.sys import argv
 
 comptime MASS: Float32 = 9.07
 comptime BOX_LIMIT: Float32 = 200
@@ -110,6 +110,18 @@ def run_sim(mut displayer:Displayer, mut environment:SimdEnv, mut grid:SpatialGr
 
 
 def main():
+    var args = argv()
+    try:
+        var ppd: Int = atol(String(args[1]))
+        var bs: Int = atol(String(args[2]))
+        var element: String = args[3]
+        var save_path: String = args[4]
+        var display: Bool = String(args[5]) == "True"
+        var should_save = save_path != "None"
+    except e:
+        print("[ERROR] ", e)
+
+
     var params, elem = generate_particle(ELEM_NAME, CRIT_PRESS, CRIT_TEMP, MASS)
     var dt: Float32 = 0.003125* ((params.sigma ** 2) * MASS) / params.epsilon
     var env = generate_environment(elem, PARTS_PER_DIM, BOX_LIMIT)

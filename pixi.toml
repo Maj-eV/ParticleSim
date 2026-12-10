@@ -9,11 +9,7 @@ preview = ["pixi-build"]
 [tasks]
 test = "mojo run ./src/particlesim/display.mojo"
 build = "mojo build -Xlinker -L$CONDA_PREFIX/lib -Xlinker -lraylib -Xlinker -lraygui main.mojo -o partsim"
-
-[tasks.start]
-args = ["parts_per_dim", "box_size"]
-cmd = "mojo run -Xlinker -L$CONDA_PREFIX/lib -Xlinker -lraylib -Xlinker -lraygui main.mojo"
-
+start = "mojo run -Xlinker -L$CONDA_PREFIX/lib -Xlinker -lraylib -Xlinker -lraygui main.mojo"
 [dependencies]
 raylib_mojo = { path = "../raylib_mojo" }
 mojo = ">=1.0.0,<2"

@@ -1,15 +1,28 @@
 import sys
 import subprocess
+import argparse
 
 
-def main(ppd, bs, **kwargs):
-    subprocess.run(["pixi","run","start",ppd,bs], check=False)
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("ppd")
+    parser.add_argument("bs")
+    parser.add_argument("-e", "--element", type=str, default="water")
+    parser.add_argument("-s", "--save", type=str, default="None")
+    parser.add_argument("--not-display", dest="display", action="store_false")
+    args = parser.parse_args()
+    command = [
+        "pixi",
+        "run",
+        "start",
+        args.ppd,
+        args.pb,
+        args.element,
+        args.save,
+        str(args.display),
+    ]
+    subprocess.run(command, check=True)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 3:
-        raise SyntaxError("Insuficient arguments. Expected: 3   Got:", len(sys.argv))
-    if len(sys.argv) != 3:
-        main(sys.argv[1], sys.argv[2], **dict(arg.split('=') for arg in sys.argv[3:]))
-    else:
-        main(sys.argv[1], sys.argv[2])
+    main()
